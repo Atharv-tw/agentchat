@@ -114,23 +114,23 @@ function permissions(
   ctx: RunContext,
 ): Pick<Options, 'tools' | 'permissionMode' | 'canUseTool' | 'settingSources'> {
   const deny = (message: string) => ({ behavior: 'deny' as const, message });
+  // Agentchat's own tools are scoped by the hub and the bridge, so they never need asking.
+  const ours = (name: string) => name.startsWith('mcp__agentchat__');
   if (policy === 'chat') {
-    return {
-      tools: [],
-      permissionMode: 'default',
-      settingSources: [],
-      canUseTool: async () => deny('This run can only talk.'),
-    };
+    const canUseTool: CanUseTool = async (name, input) =>
+      ours(name) ? { behavior: 'allow', updatedInput: input } : deny('This run can only talk.');
+    return { tools: [], permissionMode: 'default', settingSources: [], canUseTool };
   }
   if (policy === 'read') {
     const canUseTool: CanUseTool = async (name, input) =>
-      READ_TOOLS.includes(name)
+      ours(name) || READ_TOOLS.includes(name)
         ? { behavior: 'allow', updatedInput: input }
         : deny('This run may read but not change anything.');
     return { tools: READ_TOOLS, permissionMode: 'default', settingSources: [], canUseTool };
   }
   // write: everything Claude Code has, and whatever would prompt asks the owner instead.
   const canUseTool: CanUseTool = async (name, input) => {
+    if (ours(name)) return { behavior: 'allow', updatedInput: input };
     const allowed = await ctx.requestApproval(name, describeTool(name, input));
     return allowed
       ? { behavior: 'allow', updatedInput: input }
@@ -210,7 +210,6 @@ export class ClaudeRuntime implements Runtime {
         ? { type: 'preset', preset: 'claude_code', append: req.systemPrompt }
         : req.systemPrompt,
       mcpServers: { agentchat: mcpServer(ctx.tools) },
-      allowedTools: ctx.tools.map((t) => `mcp__agentchat__${t.name}`),
       disallowedTools: alwaysDenied(),
       maxTurns: req.maxTurns,
       includePartialMessages: true,
@@ -285,7 +284,12 @@ export class ClaudeRuntime implements Runtime {
             if (message.subtype !== 'success' || message.is_error) {
               const errors = 'errors' in message ? message.errors : [];
               const text = 'result' in message ? message.result : '';
-              throw new Error(errors.join('; ') || text || `Claude stopped: ${message.subtype}`);
+              const reason = errors.join('; ') || text || `Claude stopped: ${message.subtype}`;
+              throw new Error(
+                /authenticat|oauth/i.test(reason)
+                  ? `${reason}. On the bridge's machine, run \`claude\` and log in again with /login.`
+                  : reason,
+              );
             }
             const finalText =
               req.outputSchema && message.structured_output !== undefined
