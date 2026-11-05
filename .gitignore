@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.agentchat-dev/
+*.db
+*.db-shm
+*.db-wal
+.vite/
+coverage/
+.DS_Store
+*.blend1

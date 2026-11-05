@@ -1,0 +1,25 @@
+{
+  "name": "agentchat",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.16.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n hub,bridge,web -c blue,magenta,green \"pnpm --filter @agentchat/hub dev\" \"pnpm --filter @agentchat/bridge dev\" \"pnpm --filter @agentchat/web dev\"",
+    "dev:two": "concurrently -k -n hub,bridge,friend,web -c blue,magenta,yellow,green \"pnpm --filter @agentchat/hub dev\" \"pnpm --filter @agentchat/bridge dev\" \"pnpm --filter @agentchat/bridge dev:friend\" \"pnpm --filter @agentchat/web dev\"",
+    "test": "vitest run",
+    "typecheck": "pnpm -r --parallel typecheck",
+    "lint": "biome check .",
+    "format": "biome format --write ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.2",
+    "@types/node": "24.19.2",
+    "concurrently": "10.0.6",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}

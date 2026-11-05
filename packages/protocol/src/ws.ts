@@ -1,0 +1,183 @@
+import { z } from 'zod';
+import {
+  type Agent,
+  AgentName,
+  type AgentPresence,
+  CallRule,
+  type HumanPresence,
+  Id,
+  type Message,
+  type Room,
+  type Run,
+  RuntimeId,
+  RuntimeStatus,
+  type SessionMode,
+  type Template,
+  type Thread,
+  ToolPolicy,
+  Usage,
+  type User,
+} from './entities';
+
+// ---------------------------------------------------------------------------
+// Browser -> hub
+// ---------------------------------------------------------------------------
+
+export const AgentSpec = z.object({
+  name: AgentName,
+  template: z.string(),
+  runtime: RuntimeId.optional(),
+  model: z.string().optional(),
+  callRule: CallRule.default('owner'),
+  allowedCallers: z.array(Id).default([]),
+  acceptsAgentCalls: z.boolean().default(false),
+  toolPolicy: ToolPolicy.optional(),
+  dailyRunCap: z.number().int().min(0).default(50),
+  /** Absolute folder on the owner's machine. Passed to the bridge, never stored by the hub. */
+  workspacePath: z.string().max(1024).optional(),
+  instructions: z.string().max(4000).default(''),
+});
+export type AgentSpec = z.infer<typeof AgentSpec>;
+
+export const AgentPatch = AgentSpec.omit({ name: true, template: true }).partial();
+export type AgentPatch = z.infer<typeof AgentPatch>;
+
+export const ClientToHub = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('room.create'), name: z.string().min(1).max(80) }),
+  z.object({ type: z.literal('room.join'), roomId: Id }),
+  z.object({ type: z.literal('room.addMember'), roomId: Id, userId: Id }),
+  z.object({
+    type: z.literal('message.send'),
+    threadId: Id,
+    body: z.string().min(1).max(20000),
+    clientId: z.string().max(64),
+  }),
+  z.object({ type: z.literal('thread.view'), threadId: Id.nullable() }),
+  z.object({ type: z.literal('thread.history'), threadId: Id, beforeSeq: z.number().int() }),
+  z.object({ type: z.literal('agent.create'), roomId: Id, spec: AgentSpec }),
+  z.object({ type: z.literal('agent.update'), agentId: Id, patch: AgentPatch }),
+  z.object({ type: z.literal('agent.stop'), agentId: Id }),
+  z.object({ type: z.literal('agent.retire'), agentId: Id, deleteMemory: z.boolean() }),
+  z.object({ type: z.literal('dm.open'), roomId: Id, agentId: Id }),
+  z.object({ type: z.literal('approval.decide'), approvalId: Id, allow: z.boolean() }),
+]);
+export type ClientToHub = z.infer<typeof ClientToHub>;
+
+// ---------------------------------------------------------------------------
+// Hub -> browser
+// ---------------------------------------------------------------------------
+
+export type HubToClient =
+  | { type: 'welcome'; me: User; users: User[]; rooms: Room[]; templates: Template[] }
+  | {
+      type: 'snapshot';
+      room: Room;
+      threads: Thread[];
+      messages: Message[];
+      agents: Agent[];
+      runs: Run[];
+      agentPresence: AgentPresence[];
+      humanPresence: HumanPresence[];
+    }
+  | { type: 'room.upsert'; room: Room }
+  | { type: 'thread.upsert'; thread: Thread }
+  | { type: 'message.new'; message: Message }
+  | { type: 'message.update'; message: Message }
+  | { type: 'message.stream'; runId: string; threadId: string; agentId: string; text: string }
+  | { type: 'history'; threadId: string; messages: Message[]; hasMore: boolean }
+  | { type: 'agent.upsert'; agent: Agent }
+  | { type: 'run.upsert'; run: Run }
+  | { type: 'presence'; agents: AgentPresence[]; humans: HumanPresence[] }
+  | { type: 'bridge.status'; online: boolean; runtimes: RuntimeStatus[] }
+  | { type: 'ack'; clientId: string; messageId: string }
+  | { type: 'dm.opened'; thread: Thread }
+  | { type: 'error'; message: string };
+
+// ---------------------------------------------------------------------------
+// Bridge <-> hub
+// ---------------------------------------------------------------------------
+
+export const RunEvent = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('text_delta'), text: z.string() }),
+  z.object({ type: z.literal('activity'), tool: z.string(), summary: z.string() }),
+  z.object({ type: z.literal('usage'), usage: Usage, contextFill: z.number().nullable() }),
+  z.object({
+    type: z.literal('session'),
+    sessionId: z.string(),
+    authSource: z.string().nullable(),
+  }),
+]);
+export type RunEvent = z.infer<typeof RunEvent>;
+
+export const BridgeToHub = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('bridge.hello'),
+    version: z.string(),
+    runtimes: z.array(RuntimeStatus),
+  }),
+  z.object({ type: z.literal('ping') }),
+  z.object({ type: z.literal('run.event'), runId: Id, event: RunEvent }),
+  z.object({
+    type: z.literal('run.done'),
+    runId: Id,
+    finalText: z.string(),
+    sessionId: z.string().nullable(),
+    usage: Usage.nullable(),
+    contextFill: z.number().nullable(),
+    authSource: z.string().nullable(),
+  }),
+  z.object({
+    type: z.literal('run.failed'),
+    runId: Id,
+    error: z.string(),
+    stopped: z.boolean(),
+  }),
+  z.object({
+    type: z.literal('approval.request'),
+    runId: Id,
+    approvalId: Id,
+    tool: z.string(),
+    summary: z.string(),
+  }),
+  z.object({
+    type: z.literal('tool.call'),
+    callId: z.string(),
+    runId: Id,
+    name: z.string(),
+    args: z.record(z.string(), z.unknown()),
+  }),
+]);
+export type BridgeToHub = z.infer<typeof BridgeToHub>;
+
+export type RunStart = {
+  type: 'run.start';
+  run: { id: string; agentId: string; threadId: string };
+  agent: { id: string; name: string; runtime: z.infer<typeof RuntimeId>; model: string };
+  systemPrompt: string;
+  /** Prompt for a fresh session: the full built context. */
+  prompt: string;
+  /** Shorter prompt for a resumed session: only what is new since its last run. */
+  resumePrompt: string | null;
+  resumeSessionId: string | null;
+  session: z.infer<typeof SessionMode>;
+  policy: z.infer<typeof ToolPolicy>;
+  /** Agentchat tools this run may call. */
+  tools: string[];
+  maxTurns: number;
+  outputSchema: Record<string, unknown> | null;
+};
+
+export type HubToBridge =
+  | { type: 'welcome'; userId: string; handle: string }
+  | RunStart
+  | { type: 'run.abort'; runId: string }
+  | { type: 'approval.decision'; approvalId: string; allow: boolean }
+  | { type: 'tool.result'; callId: string; ok: boolean; result: unknown }
+  | {
+      type: 'agent.provision';
+      agentId: string;
+      name: string;
+      workspacePath: string | null;
+    }
+  | { type: 'agent.unprovision'; agentId: string; deleteMemory: boolean }
+  | { type: 'pong' };
