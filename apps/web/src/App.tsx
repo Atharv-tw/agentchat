@@ -30,7 +30,11 @@ function remember(key: string, value: string | null): void {
 }
 
 export function App() {
-  const [handle, setHandle] = useState<string | null>(() => remembered(HANDLE_KEY));
+  const [handle, setHandle] = useState<string | null>(() => {
+    // Dev convenience: ?as=friend opens this tab as that user (handy for two windows side by side).
+    const asParam = new URLSearchParams(location.search).get('as');
+    return asParam ?? remembered(HANDLE_KEY);
+  });
 
   useEffect(() => {
     if (!handle) return;

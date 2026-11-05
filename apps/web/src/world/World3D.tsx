@@ -1,0 +1,123 @@
+import { MapControls } from '@react-three/drei';
+import { Canvas, useFrame } from '@react-three/fiber';
+import { useMemo, useRef } from 'react';
+import * as THREE from 'three';
+import { useStore } from '../store';
+import { Character, type TagAnchors } from './Character';
+import { type Cast, useCast } from './cast';
+import type { Layout } from './layout';
+import { DARK, LIGHT, Room } from './Room';
+
+type TagElements = Map<string, HTMLDivElement>;
+
+/**
+ * Moves every name tag to where its character is on screen, once per frame, by writing styles
+ * directly. One plain DOM layer instead of a React root per tag.
+ */
+function TagProjector({ anchors, elements }: { anchors: TagAnchors; elements: TagElements }) {
+  const v = useMemo(() => new THREE.Vector3(), []);
+  useFrame(({ camera, size }) => {
+    for (const [id, el] of elements) {
+      const anchor = anchors.get(id);
+      if (!anchor) {
+        el.style.visibility = 'hidden';
+        continue;
+      }
+      v.copy(anchor).project(camera);
+      const x = ((v.x + 1) / 2) * size.width;
+      const y = ((1 - v.y) / 2) * size.height;
+      el.style.visibility = 'visible';
+      el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+    }
+  });
+  return null;
+}
+
+function Tag({ c }: { c: Cast }) {
+  const asleep = c.pose === 'sleep';
+  return (
+    <div className="tag3d">
+      {c.alert && <div className="bubble alert">needs approval</div>}
+      {!c.alert && c.bubble && !asleep && <div className="bubble">{c.bubble}</div>}
+      {asleep && <div className="zzz">z z z</div>}
+      <span
+        className={`label ${c.kind === 'human' ? 'human' : ''}`}
+        style={c.kind === 'human' ? { color: c.color } : undefined}
+      >
+        {c.kind === 'agent' ? `@${c.name}` : c.name}
+        {c.queued > 0 ? ` · ${c.queued} waiting` : ''}
+      </span>
+    </div>
+  );
+}
+
+export function World3D({ layout, dark }: { layout: Layout; dark: boolean }) {
+  const room = useStore((s) => s.room)!;
+  const threads = useStore((s) => s.threads);
+  const select = useStore((s) => s.selectAgent);
+  const setActiveThread = useStore((s) => s.setActiveThread);
+  const { cast, owners } = useCast(layout);
+  const anchors = useRef<TagAnchors>(new Map()).current;
+  const elements = useRef<TagElements>(new Map()).current;
+  const pal = dark ? DARK : LIGHT;
+  const main = Object.values(threads).find((t) => t.roomId === room.id && t.kind === 'main');
+
+  return (
+    <>
+      <Canvas
+        orthographic
+        shadows
+        dpr={[1, 2]}
+        camera={{ position: [18, 17, 18], zoom: 40, near: -100, far: 300 }}
+        onPointerMissed={() => select(null)}
+      >
+        <color attach="background" args={[pal.bg]} />
+        <ambientLight intensity={dark ? 0.55 : 0.8} />
+        <hemisphereLight args={[dark ? '#8c88b8' : '#fff6e8', pal.floor, dark ? 0.35 : 0.45]} />
+        <directionalLight
+          position={[9, 18, 7]}
+          intensity={dark ? 1.0 : 1.4}
+          castShadow
+          shadow-mapSize={[2048, 2048]}
+          shadow-camera-left={-18}
+          shadow-camera-right={18}
+          shadow-camera-top={18}
+          shadow-camera-bottom={-18}
+          shadow-bias={-0.0004}
+        />
+        <Room
+          layout={layout}
+          pal={pal}
+          owners={owners}
+          onTable={() => main && setActiveThread(main.id)}
+        />
+        {cast.map((c) => (
+          <Character key={c.id} {...c} layout={layout} tags={anchors} />
+        ))}
+        <TagProjector anchors={anchors} elements={elements} />
+        <MapControls
+          makeDefault
+          enableDamping
+          minZoom={14}
+          maxZoom={90}
+          minPolarAngle={Math.PI / 7}
+          maxPolarAngle={Math.PI / 3}
+        />
+      </Canvas>
+      <div className="tag-layer" aria-hidden>
+        {cast.map((c) => (
+          <div
+            key={c.id}
+            className="tag-pos"
+            ref={(el) => {
+              if (el) elements.set(c.id, el);
+              else elements.delete(c.id);
+            }}
+          >
+            <Tag c={c} />
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
