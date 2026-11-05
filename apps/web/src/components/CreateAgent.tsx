@@ -22,9 +22,9 @@ export function CreateAgent({ agent }: { agent?: Agent }) {
   const users = useStore((s) => s.users);
   const me = useStore((s) => s.me)!;
   const bridge = useStore((s) => s.bridge);
-  const close = useStore((s) =>
-    agent ? () => s.setEditingAgent(null) : () => s.setCreatingAgent(false),
-  );
+  const setEditing = useStore((s) => s.setEditingAgent);
+  const setCreating = useStore((s) => s.setCreatingAgent);
+  const close = () => (agent ? setEditing(null) : setCreating(false));
 
   const [templateId, setTemplateId] = useState(agent?.template ?? templates[0]?.id ?? 'helper');
   const template = templates.find((t) => t.id === templateId);

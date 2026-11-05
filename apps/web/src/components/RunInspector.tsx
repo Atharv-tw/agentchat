@@ -5,7 +5,8 @@ import { useStore } from '../store';
 
 /** Shows exactly what an agent was given for one run, so "why did it say that?" has an answer. */
 export function RunInspector({ runId }: { runId: string }) {
-  const close = useStore((s) => () => s.inspectRun(null));
+  const inspectRun = useStore((s) => s.inspectRun);
+  const close = () => inspectRun(null);
   const [data, setData] = useState<{
     manifest: ContextManifest | null;
     prompt: string | null;
