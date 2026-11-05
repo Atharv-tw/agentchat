@@ -1,0 +1,152 @@
+import { useEffect, useRef, useState } from 'react';
+import { AgentCard } from './components/AgentCard';
+import { Chat } from './components/Chat';
+import { CreateAgent } from './components/CreateAgent';
+import { RunInspector } from './components/RunInspector';
+import { Toasts } from './components/Toasts';
+import { TopBar } from './components/TopBar';
+import { connect, disconnect } from './socket';
+import { personColor, useStore } from './store';
+import { World } from './world/World';
+
+const HANDLE_KEY = 'agentchat.devUser';
+const SPLIT_KEY = 'agentchat.split';
+
+function remembered(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function remember(key: string, value: string | null): void {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // Storage can be blocked; the app works without it.
+  }
+}
+
+export function App() {
+  const [handle, setHandle] = useState<string | null>(() => remembered(HANDLE_KEY));
+
+  useEffect(() => {
+    if (!handle) return;
+    connect(handle);
+    return () => disconnect();
+  }, [handle]);
+
+  if (!handle) {
+    return (
+      <SignIn
+        onPick={(h) => {
+          remember(HANDLE_KEY, h);
+          setHandle(h);
+        }}
+      />
+    );
+  }
+  return (
+    <Shell
+      onSignOut={() => {
+        remember(HANDLE_KEY, null);
+        setHandle(null);
+        location.reload();
+      }}
+    />
+  );
+}
+
+function SignIn({ onPick }: { onPick: (handle: string) => void }) {
+  const [users, setUsers] = useState<{ handle: string; displayName: string }[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/dev/users')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`hub answered ${r.status}`))))
+      .then(setUsers)
+      .catch((e: Error) => setError(e.message));
+  }, []);
+
+  return (
+    <div className="signin">
+      <div className="box">
+        <h1>Agentchat</h1>
+        <p>A group chat for people and their agents. Pick who you are on this machine.</p>
+        {error && (
+          <p className="hint">
+            Can’t reach the hub ({error}). Start everything with <code>pnpm dev</code>.
+          </p>
+        )}
+        {users?.map((u) => (
+          <button
+            key={u.handle}
+            type="button"
+            className="user-pick"
+            onClick={() => onPick(u.handle)}
+          >
+            <span className="avatar" style={{ background: personColor(u.handle) }}>
+              {u.displayName.slice(0, 1).toUpperCase()}
+            </span>
+            {u.displayName}
+            <span className="hint">@{u.handle}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Shell({ onSignOut }: { onSignOut: () => void }) {
+  const room = useStore((s) => s.room);
+  const creating = useStore((s) => s.creatingAgent);
+  const editing = useStore((s) => (s.editingAgentId ? s.agents[s.editingAgentId] : undefined));
+  const inspecting = useStore((s) => s.inspectingRunId);
+  const [split, setSplit] = useState(() => Number(remembered(SPLIT_KEY)) || 40);
+  const mainRef = useRef<HTMLDivElement>(null);
+
+  const startDrag = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const box = mainRef.current?.getBoundingClientRect();
+    if (!box) return;
+    const move = (ev: PointerEvent) => {
+      const pct = Math.min(70, Math.max(25, ((ev.clientX - box.left) / box.width) * 100));
+      setSplit(pct);
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      const pct = Math.min(70, Math.max(25, ((ev.clientX - box.left) / box.width) * 100));
+      remember(SPLIT_KEY, String(Math.round(pct)));
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+
+  return (
+    <div className="shell">
+      <TopBar onSignOut={onSignOut} />
+      <div className="main" ref={mainRef}>
+        <section className="left" style={{ width: `${split}%` }}>
+          {room ? <Chat /> : <div className="empty">Connecting…</div>}
+        </section>
+        <div
+          className="splitter"
+          onPointerDown={startDrag}
+          role="separator"
+          aria-orientation="vertical"
+        />
+        <section className="right">
+          {room && <World />}
+          <AgentCard />
+        </section>
+      </div>
+      {creating && <CreateAgent />}
+      {editing && <CreateAgent agent={editing} />}
+      {inspecting && <RunInspector runId={inspecting} />}
+      <Toasts />
+    </div>
+  );
+}
