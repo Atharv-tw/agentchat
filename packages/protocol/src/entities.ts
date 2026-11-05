@@ -110,20 +110,25 @@ export type Thread = z.infer<typeof Thread>;
 
 export const Card = z.discriminatedUnion('kind', [
   z.object({
-    kind: z.literal('approval'),
-    approvalId: Id,
-    agentId: Id,
-    tool: z.string(),
-    summary: z.string(),
-    status: z.enum(['pending', 'allowed', 'denied', 'expired']),
-  }),
-  z.object({
     kind: z.literal('run_error'),
     agentId: Id,
     error: z.string(),
   }),
 ]);
 export type Card = z.infer<typeof Card>;
+
+/** A tool call waiting for the agent's owner. Only the owner ever sees these. */
+export const Approval = z.object({
+  id: Id,
+  runId: Id,
+  agentId: Id,
+  threadId: Id,
+  tool: z.string(),
+  summary: z.string(),
+  status: z.enum(['pending', 'allowed', 'denied', 'expired']),
+  createdAt: z.number(),
+});
+export type Approval = z.infer<typeof Approval>;
 
 export const Message = z.object({
   id: Id,

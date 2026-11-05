@@ -3,6 +3,7 @@ import {
   type Agent,
   AgentName,
   type AgentPresence,
+  type Approval,
   CallRule,
   type HumanPresence,
   Id,
@@ -78,8 +79,11 @@ export type HubToClient =
       runs: Run[];
       agentPresence: AgentPresence[];
       humanPresence: HumanPresence[];
+      /** Pending approvals for the viewer's own agents only. */
+      approvals: Approval[];
     }
   | { type: 'room.upsert'; room: Room }
+  | { type: 'approval.upsert'; approval: Approval }
   | { type: 'thread.upsert'; thread: Thread }
   | { type: 'message.new'; message: Message }
   | { type: 'message.update'; message: Message }
