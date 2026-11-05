@@ -1,7 +1,13 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.2/schema.json",
   "files": {
-    "includes": ["**", "!**/node_modules", "!**/dist", "!**/drizzle", "!.agentchat-dev"]
+    "includes": [
+      "**",
+      "!**/node_modules",
+      "!**/dist",
+      "!**/drizzle",
+      "!.agentchat-dev"
+    ]
   },
   "formatter": {
     "indentStyle": "space",
@@ -19,6 +25,9 @@
       "preset": "recommended",
       "style": {
         "noNonNullAssertion": "off"
+      },
+      "correctness": {
+        "noVoidTypeReturn": "off"
       }
     }
   }
