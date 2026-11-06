@@ -136,6 +136,8 @@ export type HubToClient =
       templates: Template[];
       /** Your agents in every chat, so you can bring them into others. */
       myAgents: Agent[];
+      /** Every thread you can see in every chat you are in, so the chats list can nest them all. */
+      threads: Thread[];
     }
   | {
       type: 'snapshot';
