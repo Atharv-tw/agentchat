@@ -122,7 +122,7 @@ with what it has.
 
 ### Scribe and ledger
 
-- Consultation and assignment cards are content like any other. The scribe may propose facts from findings, but **only people accept them** into the ledger. A finding never becomes a decision on its own.
+- Consultation and assignment cards are content like any other. The scribe keeps facts it notes from findings (people can take any back), but a decision supported only by agents' messages **waits for a person** to accept it. A finding never becomes a decision on its own.
 - An accepted assignment creates a task entry (assignee: C's owner, with C noted). Its approved report updates that task.
 
 ### 3D world

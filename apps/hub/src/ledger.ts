@@ -120,7 +120,12 @@ export function decideEntry(
       });
       break;
     case 'reject':
-      next = hub.store.casEntry(entry.id, ['proposed'], { status: 'rejected', decidedBy: userId });
+      // The scribe's notes are kept without asking, so people can still take one back.
+      next = hub.store.casEntry(
+        entry.id,
+        entry.proposedBy === 'scribe' ? ['proposed', 'accepted'] : ['proposed'],
+        { status: 'rejected', decidedBy: userId },
+      );
       break;
     case 'done':
       next = hub.store.casEntry(entry.id, ['accepted'], { status: 'done', ...edits });

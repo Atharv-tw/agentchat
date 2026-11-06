@@ -73,7 +73,7 @@ describe('memory, plans, branches and delegation', () => {
     await hub?.close();
   });
 
-  it('turns chat into proposals that people accept, and writes slash commands straight in', async () => {
+  it('turns chat into notes it keeps on its own, which people can take back', async () => {
     say(atharv, main.id, 'Hi! we decided to use SQLite for v1');
     say(friend, main.id, 'task: write the README');
     await atharv.newMessage((m) => m.body === 'task: write the README');
@@ -81,22 +81,18 @@ describe('memory, plans, branches and delegation', () => {
     const card = await atharv.newMessage((m) => m.card?.kind === 'proposals');
     if (card.card?.kind !== 'proposals') throw new Error();
     expect(card.card.entryIds.length).toBeGreaterThanOrEqual(2);
+    // Kept without anyone clicking.
     const decision = await atharv.wait(
-      is('ledger.upsert', (m) => m.entry.type === 'decision' && m.entry.status === 'proposed'),
+      is('ledger.upsert', (m) => m.entry.type === 'decision' && m.entry.status === 'accepted'),
     );
     expect(decision.entry.title).toBe('to use SQLite for v1');
+    expect(decision.entry.proposedBy).toBe('scribe');
     await atharv.wait(is('summary.upsert', (m) => m.summary.body.includes('SQLite')));
-    atharv.send({
-      type: 'ledger.decide',
-      entryId: decision.entry.id,
-      action: 'accept',
-      title: 'Use SQLite for v1',
-    });
-    const accepted = await friend.wait(
-      is('ledger.upsert', (m) => m.entry.id === decision.entry.id && m.entry.status === 'accepted'),
+    // A person takes a wrong one back; a second try finds it already gone.
+    friend.send({ type: 'ledger.decide', entryId: decision.entry.id, action: 'reject' });
+    await atharv.wait(
+      is('ledger.upsert', (m) => m.entry.id === decision.entry.id && m.entry.status === 'rejected'),
     );
-    expect(accepted.entry.title).toBe('Use SQLite for v1');
-    // A second decision on the same entry loses.
     friend.send({ type: 'ledger.decide', entryId: decision.entry.id, action: 'reject' });
     await friend.wait(is('error', (m) => m.message.includes('already decided')));
 

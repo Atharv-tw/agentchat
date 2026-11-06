@@ -172,18 +172,20 @@ export function Suggestion({ entry }: { entry: LedgerEntry }) {
     <div className="suggestion">
       <span className="chip">{LABEL[entry.type]}</span>
       <span className="ttitle">{entry.title}</span>
-      <button
-        type="button"
-        className="icon-btn ok"
-        title="Keep it"
-        onClick={() => send({ type: 'ledger.decide', entryId: entry.id, action: 'accept' })}
-      >
-        ✓
-      </button>
+      {entry.status === 'proposed' && (
+        <button
+          type="button"
+          className="icon-btn ok"
+          title="Keep it"
+          onClick={() => send({ type: 'ledger.decide', entryId: entry.id, action: 'accept' })}
+        >
+          ✓
+        </button>
+      )}
       <button
         type="button"
         className="icon-btn"
-        title="Not right"
+        title={entry.status === 'proposed' ? 'Not right' : 'Not right: take it out of memory'}
         onClick={() => send({ type: 'ledger.decide', entryId: entry.id, action: 'reject' })}
       >
         ✕

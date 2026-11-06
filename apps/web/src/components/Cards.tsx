@@ -127,11 +127,11 @@ export function CardView({ card, threadId }: { card: Card; threadId: string }) {
       const open = card.entryIds
         .map((id) => ledger[id])
         .filter((e): e is LedgerEntry => Boolean(e));
-      const waiting = open.filter((e) => e.status === 'proposed');
-      if (waiting.length === 0) return <div className="hint">All handled.</div>;
+      const shown = open.filter((e) => e.status !== 'rejected');
+      if (shown.length === 0) return <div className="hint">All taken back.</div>;
       return (
         <div className="cardbox">
-          {waiting.map((e) => (
+          {shown.map((e) => (
             <Suggestion key={e.id} entry={e} />
           ))}
         </div>
