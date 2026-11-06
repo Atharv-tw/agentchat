@@ -94,7 +94,7 @@ function Framing({ recenter }: { recenter: number }) {
   const width = useStore((s) => s.panelWidth);
   const hidden = useStore((s) => s.panelHidden);
   const right = panelSpace(width, hidden);
-  const left = size.width < 860 ? 0 : RAIL_SPACE;
+  const left = size.width < 860 ? 56 : RAIL_SPACE;
   const visible = Math.max(200, size.width - left - right);
 
   useEffect(() => {

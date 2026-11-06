@@ -14,7 +14,7 @@ const clampWidth = (w: number) =>
 /** Below this width the panel covers the world instead of sitting beside it. */
 export const NARROW = 860;
 /** The rail's collapsed width plus its margins: what it covers on the left. */
-export const RAIL_SPACE = 80;
+export const RAIL_SPACE = 68;
 
 /** How much of the window's right side the panel covers, so the world can centre beside it. */
 export function panelSpace(width: number, hidden: boolean): number {

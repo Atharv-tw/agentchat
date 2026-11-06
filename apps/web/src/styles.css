@@ -1,37 +1,38 @@
 :root {
-  --bg: #e8e4da;
+  --bg: #ffffff;
   --panel: #ffffff;
-  --panel-2: #f3f1ec;
-  --panel-3: #e8e5de;
-  --text: #17171a;
-  --muted: #66646c;
-  --line: #e0ddd5;
-  --accent: #17171a;
+  --panel-2: #f5f5f5;
+  --panel-3: #ebebeb;
+  --text: #000000;
+  --muted: #6b6b6b;
+  --line: #e6e6e6;
+  --accent: #000000;
   --accent-soft: rgb(0 0 0 / 0.07);
   --accent-text: #ffffff;
   --ok: #2f9e6e;
   --warn: #c98a12;
   --danger: #d14343;
   --danger-soft: #fbeaea;
-  --shadow: 0 10px 34px rgb(0 0 0 / 0.14);
+  --shadow: 0 10px 34px rgb(0 0 0 / 0.12);
   --radius: 10px;
   /* Glass panels over the world, and what sits inside them. */
-  --glass-bg: rgb(255 255 255 / 0.74);
-  --glass-strong: rgb(255 255 255 / 0.9);
-  --glass-edge: rgb(255 255 255 / 0.7);
+  --glass-bg: rgb(255 255 255 / 0.78);
+  --glass-strong: rgb(255 255 255 / 0.93);
+  --glass-edge: rgb(255 255 255 / 0.9);
   --glass-line: rgb(0 0 0 / 0.07);
-  --glass-shadow: 0 12px 40px rgb(30 25 15 / 0.18);
-  --g-panel: rgb(255 255 255 / 0.6);
+  --glass-shadow: 0 12px 40px rgb(0 0 0 / 0.12);
+  --g-panel: rgb(255 255 255 / 0.7);
   --g-panel-2: rgb(0 0 0 / 0.035);
   --g-panel-3: rgb(0 0 0 / 0.07);
   --g-line: rgb(0 0 0 / 0.08);
-  /* The rail: solid, the opposite of nothing. */
+  /* The rail: solid white, or solid black. */
+  --msg-human: rgb(0 0 0 / 0.045);
   --rail-bg: #ffffff;
-  --rail-fg: #17171a;
-  --rail-muted: #8a8890;
+  --rail-fg: #000000;
+  --rail-muted: #8c8c8c;
   --rail-hover: rgb(0 0 0 / 0.055);
   --rail-active: rgb(0 0 0 / 0.09);
-  --rail-shadow: 0 8px 30px rgb(30 25 15 / 0.2);
+  --rail-shadow: 0 0 0 1px rgb(0 0 0 / 0.08);
   --font:
     ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
@@ -40,65 +41,67 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0d0d11;
-    --panel: #18181d;
-    --panel-2: #1f1f25;
-    --panel-3: #29292f;
-    --text: #ededf0;
-    --muted: #9b9aa3;
-    --line: #2c2c33;
-    --accent: #f2f2f4;
+    --bg: #000000;
+    --panel: #000000;
+    --panel-2: #0d0d0d;
+    --panel-3: #1a1a1a;
+    --text: #ffffff;
+    --muted: #8f8f8f;
+    --line: #222222;
+    --accent: #ffffff;
     --accent-soft: rgb(255 255 255 / 0.1);
-    --accent-text: #111114;
+    --accent-text: #000000;
     --danger-soft: #3a1f22;
     --shadow: 0 10px 34px rgb(0 0 0 / 0.5);
-    --glass-bg: rgb(14 14 18 / 0.64);
-    --glass-strong: rgb(20 20 25 / 0.9);
-    --glass-edge: rgb(255 255 255 / 0.09);
-    --glass-line: rgb(255 255 255 / 0.06);
-    --glass-shadow: 0 12px 44px rgb(0 0 0 / 0.5);
+    --glass-bg: rgb(0 0 0 / 0.62);
+    --glass-strong: rgb(0 0 0 / 0.9);
+    --glass-edge: rgb(255 255 255 / 0.1);
+    --glass-line: rgb(255 255 255 / 0.05);
+    --glass-shadow: 0 12px 44px rgb(0 0 0 / 0.6);
     --g-panel: rgb(255 255 255 / 0.05);
     --g-panel-2: rgb(255 255 255 / 0.04);
     --g-panel-3: rgb(255 255 255 / 0.09);
     --g-line: rgb(255 255 255 / 0.09);
+    --msg-human: rgb(255 255 255 / 0.07);
     --rail-bg: #000000;
-    --rail-fg: #f2f2f4;
-    --rail-muted: #85858d;
+    --rail-fg: #ffffff;
+    --rail-muted: #8a8a8a;
     --rail-hover: rgb(255 255 255 / 0.08);
     --rail-active: rgb(255 255 255 / 0.13);
-    --rail-shadow: 0 8px 30px rgb(0 0 0 / 0.5);
+    --rail-shadow: 0 0 0 1px rgb(255 255 255 / 0.1);
     color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
-  --bg: #0d0d11;
-  --panel: #18181d;
-  --panel-2: #1f1f25;
-  --panel-3: #29292f;
-  --text: #ededf0;
-  --muted: #9b9aa3;
-  --line: #2c2c33;
-  --accent: #f2f2f4;
+  --bg: #000000;
+  --panel: #000000;
+  --panel-2: #0d0d0d;
+  --panel-3: #1a1a1a;
+  --text: #ffffff;
+  --muted: #8f8f8f;
+  --line: #222222;
+  --accent: #ffffff;
   --accent-soft: rgb(255 255 255 / 0.1);
-  --accent-text: #111114;
+  --accent-text: #000000;
   --danger-soft: #3a1f22;
   --shadow: 0 10px 34px rgb(0 0 0 / 0.5);
-  --glass-bg: rgb(14 14 18 / 0.64);
-  --glass-strong: rgb(20 20 25 / 0.9);
-  --glass-edge: rgb(255 255 255 / 0.09);
-  --glass-line: rgb(255 255 255 / 0.06);
-  --glass-shadow: 0 12px 44px rgb(0 0 0 / 0.5);
+  --glass-bg: rgb(0 0 0 / 0.62);
+  --glass-strong: rgb(0 0 0 / 0.9);
+  --glass-edge: rgb(255 255 255 / 0.1);
+  --glass-line: rgb(255 255 255 / 0.05);
+  --glass-shadow: 0 12px 44px rgb(0 0 0 / 0.6);
   --g-panel: rgb(255 255 255 / 0.05);
   --g-panel-2: rgb(255 255 255 / 0.04);
   --g-panel-3: rgb(255 255 255 / 0.09);
   --g-line: rgb(255 255 255 / 0.09);
+  --msg-human: rgb(255 255 255 / 0.07);
   --rail-bg: #000000;
-  --rail-fg: #f2f2f4;
-  --rail-muted: #85858d;
+  --rail-fg: #ffffff;
+  --rail-muted: #8a8a8a;
   --rail-hover: rgb(255 255 255 / 0.08);
   --rail-active: rgb(255 255 255 / 0.13);
-  --rail-shadow: 0 8px 30px rgb(0 0 0 / 0.5);
+  --rail-shadow: 0 0 0 1px rgb(255 255 255 / 0.1);
   color-scheme: dark;
 }
 
@@ -332,11 +335,7 @@ button {
 .msg {
   display: flex;
   gap: 10px;
-  padding: 6px 6px;
-  border-radius: 8px;
-}
-.msg:hover {
-  background: var(--panel-2);
+  padding: 4px 2px;
 }
 .msg.cont {
   padding-top: 0;
@@ -348,6 +347,16 @@ button {
 .msg .body {
   min-width: 0;
   flex: 1;
+  padding: 8px 12px 9px;
+  border-radius: 4px 14px 14px 14px;
+  background: var(--msg-human);
+}
+.msg.from-agent .body {
+  background: color-mix(in srgb, var(--who) 13%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--who) 24%, transparent);
+}
+.msg.cont .body {
+  border-radius: 14px;
 }
 .msg .head {
   display: flex;
@@ -1571,7 +1580,7 @@ button {
   position: fixed;
   inset: 0;
   overflow: hidden;
-  --rail-space: 80px;
+  --rail-space: 68px;
   --panel-space: calc(var(--panel-w, 440px) + 24px);
 }
 .stage.panel-hidden {
@@ -1626,9 +1635,9 @@ button {
 
 .rail {
   position: fixed;
-  top: 12px;
-  left: 12px;
-  bottom: 12px;
+  top: 0;
+  left: 0;
+  bottom: 0;
   width: 56px;
   z-index: 15;
   display: flex;
@@ -1638,7 +1647,6 @@ button {
   overflow: hidden;
   background: var(--rail-bg);
   color: var(--rail-fg);
-  border-radius: 18px;
   box-shadow: var(--rail-shadow);
   transition:
     width 0.18s ease,
@@ -1682,6 +1690,22 @@ button.rail-row:hover,
   border: none;
   background: none;
   color: inherit;
+}
+.rail-row.on .rail-icon {
+  position: relative;
+  color: var(--rail-bg);
+}
+.rail-row.on .rail-icon::before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  z-index: -1;
+  border-radius: 50%;
+  background: var(--rail-fg);
+}
+button.rail-row.heading:hover {
+  background: none;
+  color: var(--rail-fg);
 }
 .rail-row .label {
   min-width: 0;
@@ -2107,43 +2131,26 @@ button.tree-row {
 
 @media (max-width: 860px) {
   .stage {
-    --rail-space: 0px;
+    --rail-space: 56px;
     --panel-space: 0px;
   }
-  .rail {
-    top: 8px;
-    left: 8px;
-    bottom: 8px;
-    z-index: 25;
-  }
-  .rail:not(.open) {
-    bottom: auto;
-    height: 56px;
-  }
-  .rail:not(.open) > :not(.brand) {
-    display: none;
-  }
   .rail.open {
-    width: min(300px, calc(100vw - 16px));
+    width: min(300px, 100vw);
+    z-index: 25;
   }
   .chatpanel {
     top: 8px;
-    left: 8px;
+    left: 64px;
     right: 8px;
     bottom: 68px;
     width: auto !important;
-  }
-  .chatpanel .chathead,
-  .chatpanel .welcome,
-  .chatpanel > .asleep {
-    padding-left: 72px;
   }
   .panel-resize {
     display: none;
   }
   .worldbar {
     bottom: 10px;
-    left: 50%;
+    left: calc(28px + 50vw);
   }
   .worldbar button span {
     display: none;
@@ -2152,7 +2159,7 @@ button.tree-row {
     display: inline-flex !important;
   }
   .card {
-    left: 8px;
+    left: 64px;
     bottom: 68px;
   }
 }

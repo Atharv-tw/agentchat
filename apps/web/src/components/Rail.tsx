@@ -122,12 +122,17 @@ export function Rail({ onSignOut }: { onSignOut: () => void }) {
       </div>
 
       <div className="rail-scroll">
-        <div className="rail-row heading">
+        <button
+          type="button"
+          className="rail-row heading on"
+          title="Chats"
+          onClick={() => setOpen(true)}
+        >
           <span className="rail-icon">
             <Icon name="chat" />
           </span>
           <span className="label">Chats</span>
-        </div>
+        </button>
         <div className="rail-tree">
           {shown.map((r) => (
             <RoomGroup key={r.id} room={r} />
@@ -136,12 +141,21 @@ export function Rail({ onSignOut }: { onSignOut: () => void }) {
           {rooms.length > 0 && shown.length === 0 && <p className="hint pad">No chat matches.</p>}
         </div>
 
-        <div className="rail-row heading">
+        <button
+          type="button"
+          className="rail-row heading"
+          title="Your agents"
+          onClick={(e) => {
+            setOpen(true);
+            const at = e.currentTarget;
+            requestAnimationFrame(() => at.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+          }}
+        >
           <span className="rail-icon">
             <Icon name="bot" />
           </span>
           <span className="label">Your agents</span>
-        </div>
+        </button>
         <div className="rail-tree">
           {agents.map((a) => (
             <AgentRow key={a.id} agent={a} onPick={close} />

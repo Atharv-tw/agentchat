@@ -334,7 +334,11 @@ function AuthorRow({ message: m, prev }: { message: Message; prev: Message | und
     prev.authorId === m.authorId &&
     m.createdAt - prev.createdAt < GROUP_MS;
   return (
-    <div className={`msg ${cont ? 'cont' : ''}`} onContextMenu={(e) => menu(e, items)}>
+    <div
+      className={`msg from-${m.authorKind} ${cont ? 'cont' : ''}`}
+      style={{ '--who': author.color } as React.CSSProperties}
+      onContextMenu={(e) => menu(e, items)}
+    >
       <span className="avatar" style={{ background: author.color }}>
         {author.name.slice(0, 1).toUpperCase()}
       </span>
@@ -479,7 +483,10 @@ function useAgentLook(agentId: string) {
 function StreamRow({ stream, activity }: { stream: Stream; activity: string | null }) {
   const look = useAgentLook(stream.agentId);
   return (
-    <div className="msg streaming">
+    <div
+      className="msg from-agent streaming"
+      style={{ '--who': look.color } as React.CSSProperties}
+    >
       <span className="avatar" style={{ background: look.color }}>
         {look.name.slice(0, 1).toUpperCase()}
       </span>
@@ -507,7 +514,7 @@ function Thinking({
 }) {
   const look = useAgentLook(agentId);
   return (
-    <div className="msg">
+    <div className="msg from-agent" style={{ '--who': look.color } as React.CSSProperties}>
       <span className="avatar" style={{ background: look.color }}>
         {look.name.slice(0, 1).toUpperCase()}
       </span>
