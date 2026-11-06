@@ -1,13 +1,14 @@
 import { MapControls } from '@react-three/drei';
-import { Canvas, useFrame } from '@react-three/fiber';
-import { useMemo, useRef } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { panelSpace, RAIL_SPACE } from '../components/ChatPanel';
 import { useStore } from '../store';
 import { Character, type TagAnchors } from './Character';
 import { type Cast, useCast } from './cast';
 import type { Layout } from './layout';
-import type { OfficeAsset } from './models';
+import { type OfficeAsset, useOfficeLook } from './models';
 import { DARK, FloorLabel, LIGHT, Room } from './Room';
 
 type TagElements = Map<string, HTMLDivElement>;
@@ -76,18 +77,59 @@ function Tag({ c }: { c: Cast }) {
   );
 }
 
+const HOME = new THREE.Vector3(18, 17, 18);
+
+/**
+ * Keeps the office centred in the part of the window the rail and the chat panel leave free,
+ * by shifting the camera's view sideways. Also fits the zoom to that space, at the start and
+ * whenever Recenter is pressed.
+ */
+function Framing({ recenter }: { recenter: number }) {
+  const camera = useThree((s) => s.camera) as THREE.OrthographicCamera;
+  const size = useThree((s) => s.size);
+  const controls = useThree((s) => s.controls) as unknown as {
+    target: THREE.Vector3;
+    update(): void;
+  } | null;
+  const width = useStore((s) => s.panelWidth);
+  const hidden = useStore((s) => s.panelHidden);
+  const right = panelSpace(width, hidden);
+  const left = size.width < 860 ? 56 : RAIL_SPACE;
+  const visible = Math.max(200, size.width - left - right);
+
+  useEffect(() => {
+    // Positive shift moves the scene left, toward the middle of the free space.
+    const shift = (right - left) / 2;
+    camera.setViewOffset(size.width, size.height, shift, 0, size.width, size.height);
+    camera.updateProjectionMatrix();
+  }, [camera, size.width, size.height, left, right]);
+
+  useEffect(() => {
+    camera.zoom = Math.max(12, Math.min(60, Math.min(visible / 38, size.height / 26)));
+    camera.position.copy(HOME);
+    controls?.target.set(0, 0, 0);
+    controls?.update();
+    camera.updateProjectionMatrix();
+    // Only on start and on Recenter: resizing the panel shouldn't undo the reader's zoom.
+  }, [recenter, controls]);
+
+  return null;
+}
+
 export function World3D({
   layout,
   dark,
   office,
   characterModel,
+  recenter,
 }: {
   layout: Layout;
   dark: boolean;
   office: OfficeAsset | null;
   characterModel: GLTF | null;
+  recenter: number;
 }) {
-  const room = useStore((s) => s.room)!;
+  const room = useStore((s) => s.room);
   const threads = useStore((s) => s.threads);
   const select = useStore((s) => s.selectAgent);
   const setActiveThread = useStore((s) => s.setActiveThread);
@@ -95,18 +137,27 @@ export function World3D({
   const anchors = useRef<TagAnchors>(new Map()).current;
   const elements = useRef<TagElements>(new Map()).current;
   const pal = dark ? DARK : LIGHT;
-  const main = Object.values(threads).find((t) => t.roomId === room.id && t.kind === 'main');
+  const main = Object.values(threads).find((t) => t.roomId === room?.id && t.kind === 'main');
+  const working = useMemo(
+    () => new Set(cast.filter((c) => c.pose === 'work').map((c) => c.target.name)),
+    [cast],
+  );
+  useOfficeLook(office, dark, owners, working);
 
   return (
     <>
       <Canvas
         orthographic
         shadows
-        dpr={[1, 2]}
+        // No filmic tone mapping: it greys out whites, and this world is white or black.
+        flat
+        dpr={[1, 1.5]}
         camera={{ position: [18, 17, 18], zoom: 40, near: -100, far: 300 }}
         onPointerMissed={() => select(null)}
       >
         <color attach="background" args={[pal.bg]} />
+        {/* The grounds fade into the page's white or black far from the office. */}
+        {office?.layout && <fog attach="fog" args={[pal.bg, 70, 150]} />}
         <ambientLight intensity={dark ? 0.55 : 0.8} />
         <hemisphereLight args={[dark ? '#8c88b8' : '#fff6e8', pal.floor, dark ? 0.35 : 0.45]} />
         <directionalLight
@@ -114,10 +165,10 @@ export function World3D({
           intensity={dark ? 1.0 : 1.4}
           castShadow
           shadow-mapSize={[2048, 2048]}
-          shadow-camera-left={-18}
-          shadow-camera-right={18}
-          shadow-camera-top={18}
-          shadow-camera-bottom={-18}
+          shadow-camera-left={-24}
+          shadow-camera-right={24}
+          shadow-camera-top={24}
+          shadow-camera-bottom={-24}
           shadow-bias={-0.0004}
         />
         {office?.layout ? (
@@ -147,6 +198,7 @@ export function World3D({
         ))}
         <TagProjector anchors={anchors} elements={elements} />
         <DelegationLinks anchors={anchors} links={links} />
+        <Framing recenter={recenter} />
         <MapControls
           makeDefault
           enableDamping

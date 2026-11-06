@@ -5,7 +5,10 @@ let ws: WebSocket | null = null;
 let handle: string | null = null;
 let backoff = 500;
 let joinedRoomId: string | null = null;
-/** True once the room is joined on this connection; actions wait until then. */
+/**
+ * True once the room is joined on this connection, or once the hub has said hello to someone
+ * with no chats yet (so they can create their first). Actions wait until then.
+ */
 let inRoom = false;
 const queue: string[] = [];
 const ROOM_KEY = 'agentchat.room';
@@ -44,7 +47,10 @@ function open(): void {
       const want = joinedRoomId ?? lastRoom();
       const target = msg.rooms.find((r) => r.id === want) ?? msg.rooms[0];
       if (target) joinRoom(target.id);
-      else flush();
+      else {
+        inRoom = true;
+        flush();
+      }
     }
     if (msg.type === 'snapshot') {
       // The hub may have moved us (a new chat joins it at once); rejoin that one after a reconnect.
@@ -95,6 +101,13 @@ export function joinRoom(roomId: string): void {
   inRoom = false;
   const raw = JSON.stringify({ type: 'room.join', roomId } satisfies ClientToHub);
   if (ws?.readyState === WebSocket.OPEN) ws.send(raw);
+}
+
+/** Opens a thread in any chat: switches straight to it here, or joins its chat first. */
+export function openThread(roomId: string, threadId: string): void {
+  const state = useStore.getState();
+  state.setActiveThread(threadId);
+  if (state.room?.id !== roomId) joinRoom(roomId);
 }
 
 export function currentHandle(): string | null {

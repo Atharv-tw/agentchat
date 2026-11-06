@@ -14,6 +14,8 @@ export type ServerOptions = {
   templatesDir: string;
   dev: boolean;
   devUsers: { handle: string; displayName: string }[];
+  /** Start the dev users off in a shared "HQ" chat. Off by default: new people get the welcome. */
+  seedRoom?: boolean;
   logLevel?: string;
   /** Force the scribe onto one runtime; tests use `fake`. */
   scribeRuntime?: RuntimeId | null;
@@ -27,7 +29,7 @@ export async function createServer(
 ): Promise<{ app: FastifyInstance; hub: Hub; store: Store }> {
   const store = new Store(openDb(opts.dataDir, opts.migrationsDir, opts.dbFile));
   const templates = new Templates(opts.templatesDir);
-  if (opts.dev) seedDev(store, opts.devUsers);
+  if (opts.dev) seedDev(store, opts.devUsers, opts.seedRoom ?? false);
   const hub = new Hub(store, templates, { scribeRuntime: opts.scribeRuntime ?? null });
 
   const app = Fastify({ logger: { level: opts.logLevel ?? 'warn' } });
@@ -96,12 +98,13 @@ export async function createServer(
   return { app, hub, store };
 }
 
-/** Makes sure the dev users exist and share a first room. */
-function seedDev(store: Store, devUsers: ServerOptions['devUsers']): void {
+/** Makes sure the dev users exist, and with `seedRoom`, that they share a first room. */
+function seedDev(store: Store, devUsers: ServerOptions['devUsers'], seedRoom: boolean): void {
   const users = devUsers.map(
     (u) => store.userByHandle(u.handle) ?? store.createUser(u.handle, u.displayName),
   );
   const first = users[0];
+  if (!seedRoom) return;
   if (!first || store.roomsFor(first.id).length > 0) return;
   const room = store.createRoom('HQ', first.id);
   for (const u of users.slice(1)) store.addMember(room.id, u.id);

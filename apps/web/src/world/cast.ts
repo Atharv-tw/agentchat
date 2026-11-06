@@ -29,7 +29,7 @@ export function useCast(layout: Layout): {
   /** [asker, consulted] pairs while a consultation runs. */
   links: [string, string][];
 } {
-  const room = useStore((s) => s.room)!;
+  const room = useStore((s) => s.room);
   const users = useStore((s) => s.users);
   const agents = useStore((s) => s.agents);
   const templates = useStore((s) => s.templates);
@@ -42,6 +42,8 @@ export function useCast(layout: Layout): {
   const delegations = useStore((s) => s.delegations);
 
   return useMemo(() => {
+    // Before any chat exists the office is empty.
+    if (!room) return { cast: [], owners: [], links: [] };
     const humans = room.memberIds.filter((id) => users[id]);
     const zoneFor = (userId: string) =>
       layout.zones[Math.max(0, humans.indexOf(userId)) % layout.zones.length]!;

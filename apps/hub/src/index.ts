@@ -7,6 +7,7 @@ const { app } = await createServer({
   templatesDir: config.templatesDir,
   dev: config.dev,
   devUsers: config.devUsers,
+  seedRoom: config.seedRoom,
   scribeRuntime: config.scribeRuntime,
 });
 

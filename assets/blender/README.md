@@ -10,6 +10,39 @@ The app looks for two files and uses them when they are there:
 Start with free CC0 packs (Kenney's Furniture Kit, Quaternius' animated characters), then swap in
 your own models. Record every asset you use in `LICENSES.md`.
 
+## 0. Rebuild the ones in the repo
+
+Both files in the repo are built by scripts, so you can change a number and rebuild:
+
+```bash
+blender -b --factory-startup -P assets/blender/build_office.py
+```
+
+```bash
+blender -b --factory-startup -P assets/blender/build_character.py
+```
+
+- `build_office.py` reads `markers.json` and puts every chair, desk and bed on its marker, then
+  adds the markers, the walls, shelves, plants, and the grounds outside (paths, trees, neighbouring
+  buildings) so the world runs past every edge of the screen.
+- `build_character.py` makes a toy-like figure: one rounded mesh per body part, each fixed to a
+  bone, with the clips below keyed by hand.
+- `lowpoly.py` holds the shapes and materials both share.
+
+Names the app reads, besides the markers:
+
+| Name | What the app does with it |
+| --- | --- |
+| materials `theme_floor`, `theme_wall`, `theme_ground`, `theme_path`, `theme_edge` | White in light mode, black in dark mode |
+| material `lamp` | Glows at night |
+| material `leaf…`, `trunk` | Darker at night |
+| objects `zoneA_tint` … `zoneD_tint` (rug and blankets) | That corner's person's colour |
+| objects `zoneA_desk_01_screen` …, `zoneA_human_desk_screen` | Light up while someone works at that desk |
+| character material `tint` | Each agent's or person's colour |
+| character objects `variant_human_hair`, `variant_agent_antenna` | Hair on people, an antenna on agents |
+
+To start from your own models instead, follow the steps below.
+
 ## 1. The office
 
 1. Install the current Blender LTS.

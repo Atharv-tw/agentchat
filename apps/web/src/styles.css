@@ -1,20 +1,38 @@
 :root {
-  --bg: #f4f2ec;
+  --bg: #ffffff;
   --panel: #ffffff;
-  --panel-2: #f0ede5;
-  --panel-3: #e7e3d8;
-  --text: #1e1c19;
-  --muted: #6e695f;
-  --line: #e2ddd1;
-  --accent: #6d5ce8;
-  --accent-soft: #ece9fd;
+  --panel-2: #f5f5f5;
+  --panel-3: #ebebeb;
+  --text: #000000;
+  --muted: #6b6b6b;
+  --line: #e6e6e6;
+  --accent: #000000;
+  --accent-soft: rgb(0 0 0 / 0.07);
   --accent-text: #ffffff;
   --ok: #2f9e6e;
   --warn: #c98a12;
   --danger: #d14343;
   --danger-soft: #fbeaea;
-  --shadow: 0 8px 30px rgb(0 0 0 / 0.12);
+  --shadow: 0 10px 34px rgb(0 0 0 / 0.12);
   --radius: 10px;
+  /* Glass panels over the world, and what sits inside them. */
+  --glass-bg: rgb(255 255 255 / 0.78);
+  --glass-strong: rgb(255 255 255 / 0.93);
+  --glass-edge: rgb(255 255 255 / 0.9);
+  --glass-line: rgb(0 0 0 / 0.07);
+  --glass-shadow: 0 12px 40px rgb(0 0 0 / 0.12);
+  --g-panel: rgb(255 255 255 / 0.7);
+  --g-panel-2: rgb(0 0 0 / 0.035);
+  --g-panel-3: rgb(0 0 0 / 0.07);
+  --g-line: rgb(0 0 0 / 0.08);
+  /* The rail: solid white, or solid black. */
+  --msg-human: rgb(0 0 0 / 0.045);
+  --rail-bg: #ffffff;
+  --rail-fg: #000000;
+  --rail-muted: #8c8c8c;
+  --rail-hover: rgb(0 0 0 / 0.055);
+  --rail-active: rgb(0 0 0 / 0.09);
+  --rail-shadow: 0 0 0 1px rgb(0 0 0 / 0.08);
   --font:
     ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
@@ -23,19 +41,68 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #131318;
-    --panel: #1b1b22;
-    --panel-2: #22222b;
-    --panel-3: #2b2b36;
-    --text: #ebeaf2;
-    --muted: #9a98aa;
-    --line: #2f2f3b;
-    --accent: #8b7cf6;
-    --accent-soft: #2a2645;
+    --bg: #000000;
+    --panel: #000000;
+    --panel-2: #0d0d0d;
+    --panel-3: #1a1a1a;
+    --text: #ffffff;
+    --muted: #8f8f8f;
+    --line: #222222;
+    --accent: #ffffff;
+    --accent-soft: rgb(255 255 255 / 0.1);
+    --accent-text: #000000;
     --danger-soft: #3a1f22;
-    --shadow: 0 8px 30px rgb(0 0 0 / 0.45);
+    --shadow: 0 10px 34px rgb(0 0 0 / 0.5);
+    --glass-bg: rgb(0 0 0 / 0.62);
+    --glass-strong: rgb(0 0 0 / 0.9);
+    --glass-edge: rgb(255 255 255 / 0.1);
+    --glass-line: rgb(255 255 255 / 0.05);
+    --glass-shadow: 0 12px 44px rgb(0 0 0 / 0.6);
+    --g-panel: rgb(255 255 255 / 0.05);
+    --g-panel-2: rgb(255 255 255 / 0.04);
+    --g-panel-3: rgb(255 255 255 / 0.09);
+    --g-line: rgb(255 255 255 / 0.09);
+    --msg-human: rgb(255 255 255 / 0.07);
+    --rail-bg: #000000;
+    --rail-fg: #ffffff;
+    --rail-muted: #8a8a8a;
+    --rail-hover: rgb(255 255 255 / 0.08);
+    --rail-active: rgb(255 255 255 / 0.13);
+    --rail-shadow: 0 0 0 1px rgb(255 255 255 / 0.1);
     color-scheme: dark;
   }
+}
+
+:root[data-theme="dark"] {
+  --bg: #000000;
+  --panel: #000000;
+  --panel-2: #0d0d0d;
+  --panel-3: #1a1a1a;
+  --text: #ffffff;
+  --muted: #8f8f8f;
+  --line: #222222;
+  --accent: #ffffff;
+  --accent-soft: rgb(255 255 255 / 0.1);
+  --accent-text: #000000;
+  --danger-soft: #3a1f22;
+  --shadow: 0 10px 34px rgb(0 0 0 / 0.5);
+  --glass-bg: rgb(0 0 0 / 0.62);
+  --glass-strong: rgb(0 0 0 / 0.9);
+  --glass-edge: rgb(255 255 255 / 0.1);
+  --glass-line: rgb(255 255 255 / 0.05);
+  --glass-shadow: 0 12px 44px rgb(0 0 0 / 0.6);
+  --g-panel: rgb(255 255 255 / 0.05);
+  --g-panel-2: rgb(255 255 255 / 0.04);
+  --g-panel-3: rgb(255 255 255 / 0.09);
+  --g-line: rgb(255 255 255 / 0.09);
+  --msg-human: rgb(255 255 255 / 0.07);
+  --rail-bg: #000000;
+  --rail-fg: #ffffff;
+  --rail-muted: #8a8a8a;
+  --rail-hover: rgb(255 255 255 / 0.08);
+  --rail-active: rgb(255 255 255 / 0.13);
+  --rail-shadow: 0 0 0 1px rgb(255 255 255 / 0.1);
+  color-scheme: dark;
 }
 
 * {
@@ -133,23 +200,6 @@ button {
   color: var(--muted);
 }
 
-/* ---- shell ------------------------------------------------------------- */
-
-.shell {
-  height: 100%;
-  display: grid;
-  grid-template-rows: 52px 1fr;
-}
-
-.topbar {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel);
-  min-width: 0;
-}
 .brand {
   display: flex;
   align-items: center;
@@ -160,17 +210,6 @@ button {
 .brand img {
   width: 22px;
   height: 22px;
-}
-.topbar .spacer {
-  flex: 1;
-}
-.room-select {
-  border: 1px solid var(--line);
-  background: var(--panel-2);
-  border-radius: 8px;
-  padding: 5px 8px;
-  font-weight: 600;
-  max-width: 220px;
 }
 .members {
   display: flex;
@@ -224,58 +263,6 @@ button {
 }
 .badge .led.on {
   background: var(--ok);
-}
-
-.main {
-  display: flex;
-  min-height: 0;
-  min-width: 0;
-}
-
-.left {
-  display: flex;
-  flex-direction: column;
-  min-width: 320px;
-  background: var(--panel);
-  border-right: 1px solid var(--line);
-}
-
-.splitter {
-  width: 6px;
-  cursor: col-resize;
-  background: transparent;
-  flex: none;
-}
-.splitter:hover {
-  background: var(--accent-soft);
-}
-
-.right {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-}
-
-@media (max-width: 860px) {
-  .main {
-    flex-direction: column-reverse;
-  }
-  .left {
-    width: 100% !important;
-    min-width: 0;
-    flex: 1;
-    min-height: 0;
-    border-right: none;
-  }
-  .right {
-    flex: none;
-    height: 38vh;
-  }
-  .splitter,
-  .members,
-  .brand span {
-    display: none;
-  }
 }
 
 /* ---- threads and chat -------------------------------------------------- */
@@ -348,11 +335,7 @@ button {
 .msg {
   display: flex;
   gap: 10px;
-  padding: 6px 6px;
-  border-radius: 8px;
-}
-.msg:hover {
-  background: var(--panel-2);
+  padding: 4px 2px;
 }
 .msg.cont {
   padding-top: 0;
@@ -364,6 +347,16 @@ button {
 .msg .body {
   min-width: 0;
   flex: 1;
+  padding: 8px 12px 9px;
+  border-radius: 4px 14px 14px 14px;
+  background: var(--msg-human);
+}
+.msg.from-agent .body {
+  background: color-mix(in srgb, var(--who) 13%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--who) 24%, transparent);
+}
+.msg.cont .body {
+  border-radius: 14px;
 }
 .msg .head {
   display: flex;
@@ -540,28 +533,6 @@ button {
 .world-canvas {
   position: absolute;
   inset: 0;
-}
-.world-overlay {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  right: 12px;
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  pointer-events: none;
-}
-.world-overlay > * {
-  pointer-events: auto;
-}
-.legend {
-  font-size: 12px;
-  color: var(--muted);
-  background: color-mix(in srgb, var(--panel) 85%, transparent);
-  backdrop-filter: blur(6px);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 6px 10px;
 }
 
 .card {
@@ -878,33 +849,6 @@ button {
 }
 
 /* ---- world view toggle and 2D map ------------------------------------ */
-
-.world-overlay .spacer {
-  flex: 1;
-}
-.seg {
-  display: inline-flex;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  overflow: hidden;
-  background: var(--panel);
-}
-.seg button {
-  border: none;
-  background: none;
-  padding: 5px 12px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--muted);
-}
-.seg button.on {
-  background: var(--accent-soft);
-  color: var(--text);
-}
-.seg button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
 
 .map2d {
   width: 100%;
@@ -1253,30 +1197,6 @@ button {
   scrollbar-width: thin;
 }
 
-/* ---- sidebar of chats and subchats -------------------------------------- */
-
-.chatcol-wrap {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-}
-.chatcol {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-}
-.sidebar {
-  width: 236px;
-  flex: none;
-  border-right: 1px solid var(--line);
-  background: var(--panel-2);
-  overflow-y: auto;
-  padding: 6px 6px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
 .side-head {
   display: flex;
   align-items: center;
@@ -1304,73 +1224,8 @@ button {
 .icon-btn.ok:hover {
   color: var(--ok);
 }
-.chatrow {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 4px 6px 4px 10px;
-  border-radius: 8px;
-  cursor: pointer;
-  user-select: none;
-  outline: none;
-}
-.chatrow:hover,
-.chatrow:focus-visible {
-  background: var(--panel-3);
-}
-.chatrow.on {
-  background: var(--accent-soft);
-}
-.chatrow .chatname {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 500;
-}
-.chatrow.main .chatname {
-  font-weight: 650;
-}
-.chatrow .caret {
-  border: none;
-  background: none;
-  color: var(--muted);
-  padding: 0 2px;
-  font-size: 12px;
-}
-.subcount {
-  font-size: 12px;
-  color: var(--accent);
-  white-space: nowrap;
-}
-.chatrow .more {
-  border: none;
-  background: none;
-  color: var(--muted);
-  border-radius: 6px;
-  padding: 0 6px;
-  font-size: 16px;
-  line-height: 1.3;
-  visibility: hidden;
-}
-.chatrow:hover .more,
-.chatrow.on .more {
-  visibility: visible;
-}
-.chatrow .more:hover {
-  background: var(--panel);
-  color: var(--text);
-}
 .small {
   font-size: 11.5px;
-}
-.kids {
-  margin-left: 16px;
-  padding-left: 6px;
-  border-left: 1.5px solid var(--line);
 }
 .dot-alert {
   width: 8px;
@@ -1621,69 +1476,6 @@ button {
   color: var(--text);
 }
 
-@media (max-width: 860px) {
-  .sidebar {
-    display: none;
-  }
-}
-
-/* ---- no top bar: brand, chat list and you live in the sidebar ------------- */
-
-.shell {
-  grid-template-rows: 1fr;
-}
-.sidebar .brand {
-  padding: 10px 8px 2px;
-  font-size: 15px;
-}
-.side-list {
-  flex: 1;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.sidebar {
-  overflow: hidden;
-}
-.newchat input {
-  width: 100%;
-  border: 1px solid var(--accent);
-  border-radius: 8px;
-  padding: 6px 9px;
-  background: var(--panel);
-  outline: none;
-  margin: 2px 0 4px;
-}
-.side-foot {
-  border-top: 1px solid var(--line);
-  padding-top: 6px;
-  flex: none;
-}
-.side-foot .me {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  border: none;
-  background: none;
-  text-align: left;
-  padding: 6px;
-  border-radius: 8px;
-}
-.side-foot .me:hover {
-  background: var(--panel-3);
-}
-.side-foot .who {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.side-foot .who .hint {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .led {
   display: inline-block;
   width: 7px;
@@ -1782,36 +1574,592 @@ button {
   cursor: default;
 }
 
-/* ---- narrow screens: the chats list slides in ----------------------------- */
+/* ---- the stage: the world behind everything, glass panels over it ------------ */
 
-.menu-btn {
+.stage {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  --rail-space: 68px;
+  --panel-space: calc(var(--panel-w, 440px) + 24px);
+}
+.stage.panel-hidden {
+  --panel-space: 0px;
+}
+.world-canvas .map2d {
+  padding: 12px var(--panel-space) 12px var(--rail-space);
+}
+
+.glass,
+.modal,
+.ctxmenu,
+.card,
+.toast {
+  --panel: var(--g-panel);
+  --panel-2: var(--g-panel-2);
+  --panel-3: var(--g-panel-3);
+  --line: var(--g-line);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-edge);
+  box-shadow:
+    var(--glass-shadow),
+    0 0 0 1px var(--glass-line);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+.modal,
+.ctxmenu,
+.card,
+.toast {
+  background: var(--glass-strong);
+}
+.toast {
+  color: var(--text);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass {
+    background: var(--glass-strong);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass {
+    background: var(--glass-strong);
+    backdrop-filter: none;
+  }
+}
+.backdrop {
+  background: rgb(0 0 0 / 0.25);
+}
+
+/* ---- the rail ---------------------------------------------------------------- */
+
+.rail {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 56px;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  overflow: hidden;
+  background: var(--rail-bg);
+  color: var(--rail-fg);
+  box-shadow: var(--rail-shadow);
+  transition:
+    width 0.18s ease,
+    box-shadow 0.18s ease;
+}
+.rail.open {
+  width: 300px;
+  box-shadow:
+    var(--rail-shadow),
+    0 20px 60px rgb(0 0 0 / 0.25);
+}
+.rail .hint {
+  color: var(--rail-muted);
+}
+.rail-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 40px;
+  flex: none;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  text-align: left;
+  white-space: nowrap;
+}
+button.rail-row:hover,
+.rail-row.search:hover {
+  background: var(--rail-hover);
+}
+.rail-icon {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+}
+.rail-row.on .rail-icon {
+  position: relative;
+  color: var(--rail-bg);
+}
+.rail-row.on .rail-icon::before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  z-index: -1;
+  border-radius: 50%;
+  background: var(--rail-fg);
+}
+button.rail-row.heading:hover {
+  background: none;
+  color: var(--rail-fg);
+}
+.rail-row .label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.rail.open .rail-row .label {
+  opacity: 1;
+}
+.rail-row.brand img {
+  width: 24px;
+  height: 24px;
+  margin: 0 8px;
+  flex: none;
+}
+.rail-row.brand .label {
+  font-weight: 750;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+.rail-row.search input {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+}
+.rail-row.search input::placeholder {
+  color: var(--rail-muted);
+}
+.rail.open .rail-row.search {
+  background: var(--rail-hover);
+}
+.rail-row.newchat input {
+  flex: 1;
+  min-width: 0;
+  margin-right: 4px;
+  padding: 6px 9px;
+  border: 1px solid var(--rail-muted);
+  border-radius: 8px;
+  outline: none;
+  background: transparent;
+  color: inherit;
+}
+.rail-row.heading {
+  height: 30px;
+  margin-top: 6px;
+  color: var(--rail-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.rail-row.heading .rail-icon {
+  height: 30px;
+}
+.rail-scroll {
+  flex: 1;
+  min-height: 0;
+  margin: 4px 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden auto;
+}
+.rail:not(.open) .rail-scroll {
+  overflow: hidden;
+}
+.rail:not(.open) .rail-tree {
   display: none;
 }
+.rail-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-bottom: 6px;
+}
+.rail .hint.pad {
+  margin: 0;
+  padding: 4px 12px;
+}
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 3px 6px 3px 8px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+  white-space: nowrap;
+}
+.tree-row:hover,
+.tree-row:focus-visible {
+  background: var(--rail-hover);
+}
+.tree-row.on {
+  background: var(--rail-active);
+}
+button.tree-row,
+.tree-row .name {
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+button.tree-row {
+  width: 100%;
+}
+.tree-row .name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: stretch;
+  padding: 0;
+  cursor: pointer;
+  outline: none;
+}
+.tree-row .name,
+.tree-row .text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tree-row .text {
+  flex: 1;
+  min-width: 0;
+}
+.tree-row:focus-within {
+  background: var(--rail-hover);
+}
+.tree-row.room .name {
+  font-weight: 600;
+}
+.tree-row.add {
+  color: var(--rail-muted);
+}
+.tree-row .caret,
+.tree-row .row-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  padding: 3px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--rail-muted);
+}
+.tree-row .caret {
+  transition: transform 0.12s ease;
+}
+.tree-row .caret.open {
+  transform: rotate(90deg);
+}
+.tree-row .caret.none {
+  visibility: hidden;
+}
+.tree-row .row-btn {
+  visibility: hidden;
+}
+.tree-row:hover .row-btn,
+.tree-row:focus-within .row-btn,
+.tree-row.on .row-btn {
+  visibility: visible;
+}
+.tree-row .row-btn:hover {
+  background: var(--rail-hover);
+  color: var(--rail-fg);
+}
+.tree-row .kind-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--rail-muted);
+}
+.agent-dot {
+  width: 9px;
+  height: 9px;
+  margin: 0 2px 0 4px;
+  border-radius: 50%;
+  flex: none;
+}
+.rail-row.me .avatar {
+  width: 30px;
+  height: 30px;
+}
+.rail-row.me .avatar .dot {
+  border-color: var(--rail-bg);
+}
+.rail-row.me .who {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.rail-row.me .who .hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---- the chat panel ------------------------------------------------------------ */
+
+.chatpanel {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: 20px;
+  overflow: hidden;
+  transition:
+    transform 0.22s ease,
+    opacity 0.22s ease;
+}
+.chatpanel.hidden {
+  transform: translateX(calc(100% + 24px));
+  opacity: 0;
+  pointer-events: none;
+}
+.panel-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 8px;
+  z-index: 2;
+  cursor: col-resize;
+}
+.panel-resize:hover {
+  background: linear-gradient(90deg, var(--accent-soft), transparent);
+}
+.chatpanel .chathead {
+  padding: 12px 16px 10px;
+}
+.panel-note {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 24px;
+  color: var(--muted);
+  text-align: center;
+}
+.spinner {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--line);
+  border-top-color: var(--text);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.asleep {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  font-size: 12.5px;
+}
+.welcome {
+  margin: auto 0;
+  padding: 28px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.welcome h2 {
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: -0.01em;
+}
+.welcome p {
+  margin: 0;
+  color: var(--muted);
+}
+.welcome form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.welcome .field {
+  width: 100%;
+}
+.starters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.welcome .starters {
+  justify-content: flex-start;
+}
+.empty.start {
+  max-width: 420px;
+}
+.empty.start p {
+  margin: 6px 0 12px;
+}
+.empty.start .row {
+  justify-content: center;
+  gap: 8px;
+}
+.starter-picks {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+  text-align: left;
+}
+.starter {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+}
+.starter.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.starter input {
+  margin-top: 3px;
+}
+.starter .swatch {
+  width: 10px;
+  height: 10px;
+  margin-top: 5px;
+  border-radius: 50%;
+  flex: none;
+}
+.starter small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* ---- the view bar under the world, and the agent card ------------------------- */
+
+.worldbar {
+  position: fixed;
+  bottom: 16px;
+  left: calc(var(--rail-space) + (100vw - var(--rail-space) - var(--panel-space)) / 2);
+  transform: translateX(-50%);
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.worldbar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: none;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.worldbar button:hover {
+  background: var(--panel-3);
+  color: var(--text);
+}
+.worldbar button.on {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.worldbar button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.worldbar .sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--line);
+}
+.worldbar .legend {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(360px, 90vw);
+  padding: 10px 12px;
+  border-radius: 14px;
+  font-size: 12.5px;
+  white-space: normal;
+}
+.narrow-only {
+  display: none !important;
+}
+.card {
+  position: fixed;
+  top: auto;
+  right: auto;
+  bottom: 72px;
+  left: calc(var(--rail-space) + 12px);
+  border-radius: 18px;
+  z-index: 12;
+}
+
+/* ---- narrow screens: the chat covers the world; the rail is one button --------- */
+
 @media (max-width: 860px) {
-  .menu-btn {
-    display: inline-block;
-    font-size: 18px;
+  .stage {
+    --rail-space: 56px;
+    --panel-space: 0px;
   }
-  .chatcol-wrap {
-    position: relative;
+  .rail.open {
+    width: min(300px, 100vw);
+    z-index: 25;
   }
-  .chatcol-wrap .sidebar {
-    display: flex;
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: min(280px, 85vw);
-    z-index: 10;
-    transform: translateX(-102%);
-    transition: transform 0.2s ease;
-    box-shadow: var(--shadow);
+  .chatpanel {
+    top: 8px;
+    left: 64px;
+    right: 8px;
+    bottom: 68px;
+    width: auto !important;
   }
-  .chatcol-wrap.side-open .sidebar {
-    transform: none;
+  .panel-resize {
+    display: none;
   }
-  .side-scrim {
-    position: absolute;
-    inset: 0;
-    background: rgb(0 0 0 / 0.3);
-    z-index: 9;
+  .worldbar {
+    bottom: 10px;
+    left: calc(28px + 50vw);
+  }
+  .worldbar button span {
+    display: none;
+  }
+  .worldbar .narrow-only {
+    display: inline-flex !important;
+  }
+  .card {
+    left: 64px;
+    bottom: 68px;
   }
 }

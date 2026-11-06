@@ -241,7 +241,14 @@ export function Character(p: CharacterProps & { tags: TagAnchors; model?: GLTF |
       {p.fill !== null && !asleep && <ContextRing fill={p.fill} />}
       <group ref={body}>
         {p.model ? (
-          <ModelBody gltf={p.model} color={p.color} pose={p.pose} walking={walking} dim={p.dim} />
+          <ModelBody
+            gltf={p.model}
+            color={p.color}
+            pose={p.pose}
+            walking={walking}
+            dim={p.dim}
+            kind={p.kind}
+          />
         ) : (
           <>
             <mesh position={[0, 0.56, 0]} castShadow>

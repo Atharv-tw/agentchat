@@ -16,24 +16,24 @@ export type Palette = {
 };
 
 export const LIGHT: Palette = {
-  bg: '#e9e3d6',
-  floor: '#d8cdb9',
-  wall: '#c9bda6',
+  bg: '#ffffff',
+  floor: '#f3f3f3',
+  wall: '#e4e4e4',
   wood: '#b98a5e',
   woodDark: '#8a6240',
-  fabric: '#efe7da',
+  fabric: '#f7f7f7',
   pillow: '#ffffff',
   metal: '#5d5a66',
   screen: '#1f2430',
 };
 
 export const DARK: Palette = {
-  bg: '#16161c',
-  floor: '#26252e',
-  wall: '#2f2e39',
+  bg: '#000000',
+  floor: '#0d0d0d',
+  wall: '#181818',
   wood: '#7a5a3f',
   woodDark: '#5a4230',
-  fabric: '#3a3946',
+  fabric: '#1e1e1e',
   pillow: '#cfcbd8',
   metal: '#8b889a',
   screen: '#0d1018',

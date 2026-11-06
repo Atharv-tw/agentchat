@@ -84,6 +84,94 @@ export function useOffice(): OfficeAsset | null {
   }, [gltf]);
 }
 
+const THEMED: Record<string, [light: string, dark: string]> = {
+  theme_floor: ['#f7f7f7', '#0d0d0d'],
+  theme_wall: ['#ffffff', '#161616'],
+  theme_ground: ['#ffffff', '#000000'],
+  theme_path: ['#ededed', '#1a1a1a'],
+  theme_edge: ['#e9e9e9', '#151515'],
+};
+/** Light materials glow a little in light mode so white reads as white, not lit grey. */
+const GLOW_IN_LIGHT: Record<string, number> = {
+  theme_ground: 0.2,
+  theme_floor: 0.08,
+  theme_wall: 0.1,
+};
+
+const materialsOf = (mesh: THREE.Mesh) =>
+  (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as THREE.MeshStandardMaterial[];
+
+/**
+ * Dresses office.glb for what is happening: floors, walls and grounds white or black with the
+ * theme, lamps glowing at night, each corner's rug and blankets in its person's colour, and the
+ * screen lit at every desk where someone is working.
+ */
+export function useOfficeLook(
+  office: OfficeAsset | null,
+  dark: boolean,
+  owners: ({ color: string } | null)[],
+  working: Set<string>,
+): void {
+  // Tinted and lit things get their own copy of the material, once.
+  const own = useMemo(() => {
+    const zones = new Map<string, THREE.MeshStandardMaterial>();
+    const screens = new Map<string, THREE.MeshStandardMaterial>();
+    office?.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const zone = /^zone([A-Z])_tint/.exec(o.name);
+      const screen = /^(zone[A-Z]_(?:human_)?desk(?:_\d+)?)_screen/.exec(o.name);
+      if (!zone && !screen) return;
+      const copy = (mesh.material as THREE.MeshStandardMaterial).clone();
+      mesh.material = copy;
+      if (zone) zones.set(zone[1]!, copy);
+      if (screen) screens.set(`${screen[1]!}#${o.uuid}`, copy);
+    });
+    return { zones, screens };
+  }, [office]);
+
+  useEffect(() => {
+    office?.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      for (const m of materialsOf(mesh)) {
+        const themed = THEMED[m.name];
+        if (themed) {
+          m.color.set(dark ? themed[1] : themed[0]);
+          m.emissive.set('#ffffff');
+          m.emissiveIntensity = dark ? 0 : (GLOW_IN_LIGHT[m.name] ?? 0);
+        }
+        // Plants and wood sit in shadow at night.
+        if (/^(leaf|trunk)/.test(m.name)) {
+          m.userData.day ??= m.color.clone();
+          m.color.copy(m.userData.day as THREE.Color).multiplyScalar(dark ? 0.45 : 1);
+        }
+        if (m.name === 'lamp') {
+          m.emissive.set('#ffd99a');
+          m.emissiveIntensity = dark ? 2.4 : 0.25;
+        }
+      }
+    });
+  }, [office, dark]);
+
+  useEffect(() => {
+    const ids = office?.layout?.zones.map((z) => z.id) ?? [];
+    for (const [id, m] of own.zones) {
+      const owner = owners[ids.indexOf(id)];
+      const base = new THREE.Color(dark ? '#1c1c1c' : '#e9ecf0');
+      m.color.copy(owner ? base.lerp(new THREE.Color(owner.color), dark ? 0.45 : 0.5) : base);
+    }
+  }, [own, owners, dark, office]);
+
+  useEffect(() => {
+    for (const [key, m] of own.screens) {
+      const on = working.has(key.split('#')[0]!);
+      m.emissive.set(on ? '#7d9bff' : '#000000');
+      m.emissiveIntensity = on ? 1.4 : 0;
+    }
+  }, [own, working]);
+}
+
 /** character.glb, if there is one. */
 export function useCharacterModel(): GLTF | null {
   return useGltf(CHARACTER_URL);
@@ -99,7 +187,8 @@ const CLIP_FOR: Record<Pose | 'walk', string[]> = {
 
 /**
  * One character from character.glb: its own copy of the rigged model, tinted with the agent's
- * colour on materials named "tint", playing the clip that matches what it is doing.
+ * colour on materials named "tint", with hair for people and an antenna for agents, playing the
+ * clip that matches what it is doing.
  */
 export function ModelBody({
   gltf,
@@ -107,15 +196,20 @@ export function ModelBody({
   pose,
   walking,
   dim,
+  kind,
 }: {
   gltf: GLTF;
   color: string;
   pose: Pose;
   walking: boolean;
   dim: boolean;
+  kind: 'agent' | 'human';
 }) {
   const model = useMemo(() => {
     const copy = cloneSkinned(gltf.scene);
+    copy.traverse((o) => {
+      if (o.name.startsWith('variant_')) o.visible = o.name.startsWith(`variant_${kind}_`);
+    });
     copy.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
@@ -130,7 +224,7 @@ export function ModelBody({
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(tint) : tint(mesh.material);
     });
     return copy;
-  }, [gltf.scene, color, dim]);
+  }, [gltf.scene, color, dim, kind]);
   const mixer = useMemo(() => new THREE.AnimationMixer(model), [model]);
   const current = useRef<THREE.AnimationAction | null>(null);
 

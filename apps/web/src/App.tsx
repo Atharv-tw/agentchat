@@ -1,19 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AgentCard } from './components/AgentCard';
-import { Chat } from './components/Chat';
+import { ChatPanel } from './components/ChatPanel';
 import { CreateAgent } from './components/CreateAgent';
 import { DocViewer, ReportDraft } from './components/DocViewer';
 import { ContextMenu } from './components/Menu';
 import { NewSubchat } from './components/NewSubchat';
+import { Rail } from './components/Rail';
 import { RunInspector } from './components/RunInspector';
-import { Sidebar } from './components/Sidebar';
 import { Toasts } from './components/Toasts';
 import { connect, disconnect } from './socket';
 import { personColor, useStore } from './store';
 import { World } from './world/World';
 
 const HANDLE_KEY = 'agentchat.devUser';
-const SPLIT_KEY = 'agentchat.split2';
 
 function remembered(key: string): string | null {
   try {
@@ -107,60 +106,26 @@ function SignIn({ onPick }: { onPick: (handle: string) => void }) {
 }
 
 function Shell({ onSignOut }: { onSignOut: () => void }) {
-  const room = useStore((s) => s.room);
+  const me = useStore((s) => s.me);
   const creating = useStore((s) => s.creatingAgent);
   const editing = useStore((s) => (s.editingAgentId ? s.agents[s.editingAgentId] : undefined));
   const inspecting = useStore((s) => s.inspectingRunId);
-  const [split, setSplit] = useState(() => Number(remembered(SPLIT_KEY)) || 55);
-  const mainRef = useRef<HTMLDivElement>(null);
-  /** On narrow screens the chats list slides in from the left. */
-  const [sideOpen, setSideOpen] = useState(false);
+  const panelWidth = useStore((s) => s.panelWidth);
+  const panelHidden = useStore((s) => s.panelHidden);
+  useThemeAttribute();
 
-  const startDrag = (e: React.PointerEvent) => {
-    e.preventDefault();
-    const box = mainRef.current?.getBoundingClientRect();
-    if (!box) return;
-    const move = (ev: PointerEvent) => {
-      const pct = Math.min(78, Math.max(35, ((ev.clientX - box.left) / box.width) * 100));
-      setSplit(pct);
-    };
-    const up = (ev: PointerEvent) => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      const pct = Math.min(78, Math.max(35, ((ev.clientX - box.left) / box.width) * 100));
-      remember(SPLIT_KEY, String(Math.round(pct)));
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-  };
-
+  // The world is the whole background; the rail, the chat and the tools float over it.
   return (
-    <div className="shell">
-      <div className="main" ref={mainRef}>
-        <section className="left" style={{ width: `${split}%` }}>
-          {room ? (
-            <div className={`chatcol-wrap ${sideOpen ? 'side-open' : ''}`}>
-              <Sidebar onSignOut={onSignOut} onPick={() => setSideOpen(false)} />
-              {sideOpen && <div className="side-scrim" onClick={() => setSideOpen(false)} />}
-              <div className="chatcol">
-                <Chat onMenu={() => setSideOpen(true)} />
-              </div>
-            </div>
-          ) : (
-            <div className="empty">Connecting…</div>
-          )}
-        </section>
-        <div
-          className="splitter"
-          onPointerDown={startDrag}
-          role="separator"
-          aria-orientation="vertical"
-        />
-        <section className="right">
-          {room && <World />}
-          <AgentCard />
-        </section>
-      </div>
+    <div
+      className={`stage ${panelHidden ? 'panel-hidden' : ''}`}
+      style={
+        { '--panel-w': `${Math.min(640, Math.max(340, panelWidth))}px` } as React.CSSProperties
+      }
+    >
+      {me && <World />}
+      <Rail onSignOut={onSignOut} />
+      <ChatPanel />
+      <AgentCard />
       {creating && <CreateAgent />}
       {editing && <CreateAgent agent={editing} />}
       {inspecting && <RunInspector runId={inspecting} />}
@@ -171,4 +136,14 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
       <Toasts />
     </div>
   );
+}
+
+/** Puts the chosen theme on <html>, where the colours read it. */
+function useThemeAttribute() {
+  const theme = useStore((s) => s.theme);
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'system') delete root.dataset.theme;
+    else root.dataset.theme = theme;
+  }, [theme]);
 }

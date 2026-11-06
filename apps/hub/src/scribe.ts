@@ -139,9 +139,9 @@ export class Scribe {
     const existing = new Set(
       this.hub.store.entries(thread.id).map((e) => `${e.type}:${e.title.trim().toLowerCase()}`),
     );
-    const bySeq = new Map(
-      this.hub.store.messagesAfter(thread.id, 0, 10_000).map((m) => [m.seq, m.id]),
-    );
+    const recent = this.hub.store.messagesAfter(thread.id, 0, 10_000);
+    const bySeq = new Map(recent.map((m) => [m.seq, m.id]));
+    const humanSeqs = new Set(recent.filter((m) => m.authorKind === 'human').map((m) => m.seq));
     const created: string[] = [];
     for (const prop of out.proposals.slice(0, 12)) {
       const key = `${prop.type}:${prop.title.trim().toLowerCase()}`;
@@ -159,7 +159,14 @@ export class Scribe {
           prop.type === 'revision' && prop.planSection
             ? `(${prop.planSection}) ${prop.body}`
             : prop.body,
-        status: 'proposed',
+        // Notes go straight into memory; people take back the wrong ones. Still waiting for a
+        // person: changes to a plan (they rewrite a doc everyone shares), and decisions that only
+        // agents' messages support, so an agent's output never becomes a decision on its own.
+        status:
+          prop.type === 'revision' ||
+          (prop.type === 'decision' && !prop.sourceSeqs.some((s) => humanSeqs.has(s)))
+            ? 'proposed'
+            : 'accepted',
         assigneeId: assignee && room.memberIds.includes(assignee.id) ? assignee.id : null,
         sourceMessageIds: prop.sourceSeqs
           .map((s) => bySeq.get(s))
@@ -181,7 +188,7 @@ export class Scribe {
     if (created.length) {
       this.hub.postSystem(
         thread.id,
-        `The scribe noted ${created.length} thing${created.length === 1 ? '' : 's'} for the ledger.`,
+        `The scribe noted ${created.length} thing${created.length === 1 ? '' : 's'} in this chat's memory.`,
         { kind: 'proposals', entryIds: created },
       );
     }

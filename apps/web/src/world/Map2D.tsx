@@ -9,13 +9,13 @@ const SIZE = 30;
  * request), and it shows exactly the same places as the 3D world.
  */
 export function Map2D({ layout }: { layout: Layout }) {
-  const room = useStore((s) => s.room)!;
+  const room = useStore((s) => s.room);
   const threads = useStore((s) => s.threads);
   const select = useStore((s) => s.selectAgent);
   const setActiveThread = useStore((s) => s.setActiveThread);
   const { cast, owners, links } = useCast(layout);
   const where = new Map(cast.map((c) => [c.id, c.target.position]));
-  const main = Object.values(threads).find((t) => t.roomId === room.id && t.kind === 'main');
+  const main = Object.values(threads).find((t) => t.roomId === room?.id && t.kind === 'main');
 
   return (
     <svg

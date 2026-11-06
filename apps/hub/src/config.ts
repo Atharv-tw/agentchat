@@ -21,6 +21,8 @@ export const config = {
   /** Dev mode: sign in by picking a seeded user, and pair local bridges without a code. */
   dev: process.env.AGENTCHAT_DEV !== '0',
   devUsers: devUsers(process.env.AGENTCHAT_DEV_USERS ?? 'atharv:Atharv,friend:Friend'),
+  /** AGENTCHAT_SEED_ROOM=1 starts the dev users in a shared "HQ" chat (the smoke test uses it). */
+  seedRoom: process.env.AGENTCHAT_SEED_ROOM === '1',
   /** `claude`, `fake`, or unset to pick Claude when the room owner's bridge has it. */
   scribeRuntime: (process.env.AGENTCHAT_SCRIBE_RUNTIME as 'claude' | 'fake' | undefined) ?? null,
   templatesDir: resolve(repoRoot, 'packages/core/templates'),

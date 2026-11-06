@@ -140,6 +140,7 @@ export class Hub implements RunPort, HubApi {
       rooms: this.store.roomsFor(user.id),
       templates: this.templates.listed(),
       myAgents: this.store.agentsForOwner(user.id).filter((a) => !this.store.isSystemAgent(a.id)),
+      threads: this.visibleThreads(user.id),
     });
     const bridge = this.bridges.get(user.id);
     this.send(ws, {
@@ -925,8 +926,21 @@ export class Hub implements RunPort, HubApi {
   broadcastThread(thread: Thread, msg: HubToClient): void {
     const room = this.store.room(thread.roomId);
     if (!room) return;
+    // A thread's own changes reach everyone who can see it, in any chat, so their chats list stays
+    // current; everything inside it only reaches those looking at that chat.
+    const anyRoom = msg.type === 'thread.upsert';
     for (const c of this.clients) {
-      if (c.roomId === room.id && canSeeThread(thread, c.userId, room)) this.send(c.ws, msg);
+      if ((anyRoom || c.roomId === room.id) && canSeeThread(thread, c.userId, room))
+        this.send(c.ws, msg);
     }
+  }
+
+  /** The threads a person can see across every chat they are in. */
+  visibleThreads(userId: string): Thread[] {
+    return this.store
+      .roomsFor(userId)
+      .flatMap((room) =>
+        this.store.threadsForRoom(room.id).filter((th) => canSeeThread(th, userId, room)),
+      );
   }
 }

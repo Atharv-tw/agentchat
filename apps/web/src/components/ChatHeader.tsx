@@ -6,7 +6,7 @@ import { useDocSlugs } from './DocViewer';
 import { useContextMenu } from './Menu';
 
 /** The bar over a chat: its name and where it came from, and its Tasks, Docs and Memory. */
-export function ChatHeader({ thread, onMenu }: { thread: Thread; onMenu?: () => void }) {
+export function ChatHeader({ thread }: { thread: Thread }) {
   const threads = useStore((s) => s.threads);
   const ledger = useStore((s) => s.ledger);
   const docs = useStore((s) => s.docs);
@@ -33,11 +33,6 @@ export function ChatHeader({ thread, onMenu }: { thread: Thread; onMenu?: () => 
   return (
     <>
       <header className="chathead">
-        {onMenu && (
-          <button type="button" className="icon-btn menu-btn" aria-label="Chats" onClick={onMenu}>
-            ☰
-          </button>
-        )}
         <div className="chattitle">
           <b>{title}</b>
           {parent && (
@@ -177,18 +172,20 @@ export function Suggestion({ entry }: { entry: LedgerEntry }) {
     <div className="suggestion">
       <span className="chip">{LABEL[entry.type]}</span>
       <span className="ttitle">{entry.title}</span>
-      <button
-        type="button"
-        className="icon-btn ok"
-        title="Keep it"
-        onClick={() => send({ type: 'ledger.decide', entryId: entry.id, action: 'accept' })}
-      >
-        ✓
-      </button>
+      {entry.status === 'proposed' && (
+        <button
+          type="button"
+          className="icon-btn ok"
+          title="Keep it"
+          onClick={() => send({ type: 'ledger.decide', entryId: entry.id, action: 'accept' })}
+        >
+          ✓
+        </button>
+      )}
       <button
         type="button"
         className="icon-btn"
-        title="Not right"
+        title={entry.status === 'proposed' ? 'Not right' : 'Not right: take it out of memory'}
         onClick={() => send({ type: 'ledger.decide', entryId: entry.id, action: 'reject' })}
       >
         ✕

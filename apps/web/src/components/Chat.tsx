@@ -12,7 +12,7 @@ import { useContextMenu } from './Menu';
 const EMPTY: Message[] = [];
 const GROUP_MS = 5 * 60_000;
 
-export function Chat({ onMenu }: { onMenu?: () => void }) {
+export function Chat() {
   const room = useStore((s) => s.room)!;
   const threads = useStore((s) => s.threads);
   const activeId = useStore((s) => s.activeThreadId);
@@ -30,7 +30,7 @@ export function Chat({ onMenu }: { onMenu?: () => void }) {
   if (!active || !me) return null;
   return (
     <>
-      <ChatHeader thread={active} onMenu={onMenu} />
+      <ChatHeader thread={active} />
       <Approvals />
       <ThreadView key={active.id} thread={active} />
     </>
@@ -88,6 +88,8 @@ function ThreadView({ thread }: { thread: Thread }) {
       !live.some((s) => s.runId === p.runId),
   );
 
+  const quiet = !hasMore && messages.every((m) => m.authorKind === 'system');
+
   const onScroll = () => {
     const el = box.current;
     if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -116,10 +118,11 @@ function ThreadView({ thread }: { thread: Thread }) {
             Load earlier messages
           </button>
         )}
-        {messages.length === 0 && live.length === 0 && <EmptyThread thread={thread} />}
         {messages.map((m, i) => (
           <MessageRow key={m.id} message={m} prev={messages[i - 1]} />
         ))}
+        {/* Until someone says something, keep offering a way to start (system lines don't count). */}
+        {quiet && live.length === 0 && thinking.length === 0 && <EmptyThread thread={thread} />}
         {thinking.map((p) => (
           <Thinking key={p.agentId} agentId={p.agentId} activity={p.activity} state={p.state} />
         ))}
@@ -134,8 +137,6 @@ function ThreadView({ thread }: { thread: Thread }) {
 
 function EmptyThread({ thread }: { thread: Thread }) {
   const agents = useStore((s) => s.agents);
-  const setCreating = useStore((s) => s.setCreatingAgent);
-  const hasAgents = Object.values(agents).some((a) => a.retiredAt === null);
   if (thread.kind === 'branch') {
     return (
       <div className="empty">
@@ -154,17 +155,124 @@ function EmptyThread({ thread }: { thread: Thread }) {
       </div>
     );
   }
-  return (
-    <div className="empty">
-      <h3>Talk, then call an agent</h3>
-      Chat here, and mention an agent like <span className="mention">@planner</span> when you want
-      it to step in. The <b>+</b> in the typing bar adds agents and starts subchats.
-      {!hasAgents && (
+  return <EmptyChat />;
+}
+
+const STARTERS = [
+  { template: 'planner', text: '@planner make a plan for ' },
+  { template: 'helper', text: '@helper what do you think about ' },
+  { template: 'researcher', text: '@researcher find out ' },
+  { template: 'coder', text: '@coder ' },
+];
+
+/**
+ * A chat with nothing in it yet. With no agents, it offers a few to add in one click; with
+ * agents, it offers ways to start talking to them.
+ */
+function EmptyChat() {
+  const room = useStore((s) => s.room)!;
+  const agents = useStore((s) => s.agents);
+  const templates = useStore((s) => s.templates);
+  const bridge = useStore((s) => s.bridge);
+  const seedComposer = useStore((s) => s.seedComposer);
+  const setCreating = useStore((s) => s.setCreatingAgent);
+  const here = room.agentIds.map((id) => agents[id]).filter((a) => a && a.retiredAt === null);
+  const offered = templates.filter((t) => STARTERS.some((s) => s.template === t.id));
+  const [picked, setPicked] = useState<string[]>(['planner', 'helper']);
+
+  if (here.length === 0) {
+    const ok = (id: string) => bridge.runtimes.find((r) => r.id === id)?.ok ?? false;
+    const add = () => {
+      for (const id of picked) {
+        const t = templates.find((x) => x.id === id);
+        if (!t) continue;
+        // Without the template's engine on this machine, it starts on the practice engine.
+        const runtime = ok(t.runtime) ? t.runtime : 'fake';
+        send({
+          type: 'agent.create',
+          roomId: room.id,
+          spec: {
+            name: t.id,
+            template: t.id,
+            runtime,
+            model: runtime === 'fake' ? 'fake' : t.model,
+            callRule: 'room',
+            allowedCallers: [],
+            acceptsAgentCalls: false,
+            acceptsAssignments: false,
+            skills: '',
+            dailyRunCap: 50,
+            instructions: '',
+          },
+        });
+      }
+    };
+    return (
+      <div className="empty start">
+        <h3>Add a few agents to # {room.name}</h3>
         <p>
-          <button type="button" className="btn primary" onClick={() => setCreating(true)}>
-            Add an agent
-          </button>
+          Agents sit at the table in the middle until someone calls them with @name. You can add
+          more, or change these, any time from the + in the typing bar.
         </p>
+        <div className="starter-picks">
+          {offered.map((t) => {
+            const on = picked.includes(t.id);
+            return (
+              <label key={t.id} className={`starter ${on ? 'on' : ''}`}>
+                <input
+                  type="checkbox"
+                  checked={on}
+                  onChange={() =>
+                    setPicked((p) => (on ? p.filter((x) => x !== t.id) : [...p, t.id]))
+                  }
+                />
+                <span className="swatch" style={{ background: t.color }} />
+                <span>
+                  <b>@{t.id}</b>
+                  <small>{t.description}</small>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+        <div className="row">
+          <button
+            type="button"
+            className="btn primary"
+            disabled={picked.length === 0}
+            onClick={add}
+          >
+            Add {picked.length === 1 ? 'this agent' : `these ${picked.length || ''} agents`}
+          </button>
+          <button type="button" className="btn" onClick={() => setCreating(true)}>
+            Make my own
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const starters = STARTERS.filter((s) => here.some((a) => a!.name === s.template));
+  return (
+    <div className="empty start">
+      <h3>Talk, then call an agent</h3>
+      <p>
+        Chat here, and mention an agent like <span className="mention">@{here[0]!.name}</span> when
+        you want it to step in. Right-click a message to start a subchat from it.
+      </p>
+      {starters.length > 0 && (
+        <div className="starters">
+          {starters.map((s) => (
+            <button
+              key={s.template}
+              type="button"
+              className="pill"
+              onClick={() => seedComposer(s.text)}
+            >
+              {s.text.trim()}…
+            </button>
+          ))}
+        </div>
       )}
     </div>
   );
@@ -226,7 +334,11 @@ function AuthorRow({ message: m, prev }: { message: Message; prev: Message | und
     prev.authorId === m.authorId &&
     m.createdAt - prev.createdAt < GROUP_MS;
   return (
-    <div className={`msg ${cont ? 'cont' : ''}`} onContextMenu={(e) => menu(e, items)}>
+    <div
+      className={`msg from-${m.authorKind} ${cont ? 'cont' : ''}`}
+      style={{ '--who': author.color } as React.CSSProperties}
+      onContextMenu={(e) => menu(e, items)}
+    >
       <span className="avatar" style={{ background: author.color }}>
         {author.name.slice(0, 1).toUpperCase()}
       </span>
@@ -371,7 +483,10 @@ function useAgentLook(agentId: string) {
 function StreamRow({ stream, activity }: { stream: Stream; activity: string | null }) {
   const look = useAgentLook(stream.agentId);
   return (
-    <div className="msg streaming">
+    <div
+      className="msg from-agent streaming"
+      style={{ '--who': look.color } as React.CSSProperties}
+    >
       <span className="avatar" style={{ background: look.color }}>
         {look.name.slice(0, 1).toUpperCase()}
       </span>
@@ -399,7 +514,7 @@ function Thinking({
 }) {
   const look = useAgentLook(agentId);
   return (
-    <div className="msg">
+    <div className="msg from-agent" style={{ '--who': look.color } as React.CSSProperties}>
       <span className="avatar" style={{ background: look.color }}>
         {look.name.slice(0, 1).toUpperCase()}
       </span>
@@ -435,7 +550,21 @@ function Composer({ thread }: { thread: Thread }) {
   const setCreating = useStore((s) => s.setCreatingAgent);
   const draftSubchat = useStore((s) => s.draftSubchat);
   const setDrawer = useStore((s) => s.setDrawer);
+  const seed = useStore((s) => s.composerSeed);
+  const seedComposer = useStore((s) => s.seedComposer);
   const menu = useContextMenu();
+
+  // A suggestion from the empty chat lands here, ready to edit and send.
+  useEffect(() => {
+    if (seed === null) return;
+    setText(seed);
+    setCursor(seed.length);
+    seedComposer(null);
+    requestAnimationFrame(() => {
+      area.current?.focus();
+      area.current?.setSelectionRange(seed.length, seed.length);
+    });
+  }, [seed, seedComposer]);
 
   /** Puts @ or # at the cursor so the suggestions open. */
   const insert = (sigil: '@' | '#') => {

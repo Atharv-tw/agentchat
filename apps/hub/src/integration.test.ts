@@ -28,6 +28,7 @@ describe('hub + bridge with the fake runtime', () => {
         { handle: 'atharv', displayName: 'Atharv' },
         { handle: 'friend', displayName: 'Friend' },
       ],
+      seedRoom: true,
     });
     await app.listen({ host: '127.0.0.1', port: 0 });
     const address = app.server.address();

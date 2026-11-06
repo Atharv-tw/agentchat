@@ -5,4 +5,5 @@ and its licence. Add a line when you add an asset.
 
 | Asset                                                   | Source | Licence |
 | ------------------------------------------------------- | ------ | ------- |
-| _(none yet: the app uses generated placeholder shapes)_ |        |         |
+| `office.glb`: office, furniture, grounds, trees, buildings | Made by `build_office.py` in this folder | Ours, same as the repo |
+| `character.glb`: the figure, its rig and its six clips      | Made by `build_character.py` in this folder | Ours, same as the repo |

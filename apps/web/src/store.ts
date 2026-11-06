@@ -33,6 +33,15 @@ type State = {
   myAgents: Record<string, Agent>;
   room: Room | null;
   threads: Record<string, Thread>;
+  /** Every thread I can see in every chat, for the chats list. */
+  threadIndex: Record<string, Thread>;
+  /** Light, dark, or whatever the system says. */
+  theme: Theme;
+  /** How wide the chat panel is, and whether it is tucked away to show the world. */
+  panelWidth: number;
+  panelHidden: boolean;
+  /** Text to drop into the typing bar, from a suggestion. */
+  composerSeed: string | null;
   messages: Record<string, Message[]>;
   hasMore: Record<string, boolean>;
   streams: Record<string, Stream>;
@@ -63,6 +72,7 @@ type State = {
 };
 
 export type Drawer = 'tasks' | 'docs' | 'memory';
+export type Theme = 'system' | 'light' | 'dark';
 
 /** A subchat about to be started: from a chat, a message, or an agent's suggestion. */
 export type SubchatDraft = {
@@ -80,6 +90,10 @@ type Actions = {
   apply(msg: HubToClient): void;
   setConnected(connected: boolean): void;
   setActiveThread(id: string | null): void;
+  setTheme(theme: Theme): void;
+  setPanelWidth(width: number, save?: boolean): void;
+  setPanelHidden(hidden: boolean): void;
+  seedComposer(text: string | null): void;
   selectAgent(id: string | null): void;
   setCreatingAgent(open: boolean): void;
   setEditingAgent(id: string | null): void;
@@ -92,6 +106,31 @@ type Actions = {
   toast(text: string): void;
   dismissToast(id: number): void;
 };
+
+const THREAD_KEY = 'agentchat.thread';
+const THEME_KEY = 'agentchat.theme';
+const PANEL_KEY = 'agentchat.panelWidth';
+
+function saved(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function remember(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Storage can be blocked; the app works without it.
+  }
+}
+
+function savedTheme(): Theme {
+  const t = saved(THEME_KEY);
+  return t === 'light' || t === 'dark' ? t : 'system';
+}
 
 const LIVE = new Set(['queued', 'running', 'waiting_approval']);
 let toastId = 0;
@@ -116,6 +155,11 @@ export const useStore = create<State & Actions>((set, get) => ({
   myAgents: {},
   room: null,
   threads: {},
+  threadIndex: {},
+  theme: savedTheme(),
+  panelWidth: Number(saved(PANEL_KEY)) || 440,
+  panelHidden: false,
+  composerSeed: null,
   messages: {},
   hasMore: {},
   streams: {},
@@ -155,7 +199,20 @@ export const useStore = create<State & Actions>((set, get) => ({
     }),
 
   setConnected: (connected) => set({ connected }),
-  setActiveThread: (activeThreadId) => set({ activeThreadId }),
+  setActiveThread: (activeThreadId) => {
+    if (activeThreadId) remember(THREAD_KEY, activeThreadId);
+    set({ activeThreadId });
+  },
+  setPanelWidth: (panelWidth, save = false) => {
+    if (save) remember(PANEL_KEY, String(Math.round(panelWidth)));
+    set({ panelWidth });
+  },
+  setPanelHidden: (panelHidden) => set({ panelHidden }),
+  seedComposer: (composerSeed) => set({ composerSeed }),
+  setTheme: (theme) => {
+    remember(THEME_KEY, theme);
+    set({ theme });
+  },
   selectAgent: (selectedAgentId) => set({ selectedAgentId }),
   setCreatingAgent: (creatingAgent) => set({ creatingAgent }),
   setEditingAgent: (editingAgentId) => set({ editingAgentId }),
@@ -176,6 +233,7 @@ export const useStore = create<State & Actions>((set, get) => ({
           rooms: msg.rooms,
           templates: msg.templates,
           myAgents: byId(msg.myAgents),
+          threadIndex: byId(msg.threads),
         });
         return;
       case 'snapshot': {
@@ -183,9 +241,17 @@ export const useStore = create<State & Actions>((set, get) => ({
         for (const m of msg.messages) (messages[m.threadId] ??= []).push(m);
         for (const list of Object.values(messages)) list.sort((a, b) => a.seq - b.seq);
         const main = msg.threads.find((t) => t.kind === 'main');
+        // Open what was open before (this tab, or the last visit), else the chat's main thread.
+        const want = get().activeThreadId ?? saved(THREAD_KEY);
         set((s) => ({
           room: msg.room,
           threads: byId(msg.threads),
+          threadIndex: {
+            ...Object.fromEntries(
+              Object.entries(s.threadIndex).filter(([, t]) => t.roomId !== msg.room.id),
+            ),
+            ...byId(msg.threads),
+          },
           messages,
           hasMore: Object.fromEntries(
             msg.threads.map((t) => [
@@ -208,9 +274,7 @@ export const useStore = create<State & Actions>((set, get) => ({
           docComments: {},
           delegations: byId(msg.delegations),
           activeThreadId:
-            s.activeThreadId && msg.threads.some((t) => t.id === s.activeThreadId)
-              ? s.activeThreadId
-              : (main?.id ?? null),
+            want && msg.threads.some((t) => t.id === want) ? want : (main?.id ?? null),
           selectedAgentId: null,
         }));
         return;
@@ -224,7 +288,13 @@ export const useStore = create<State & Actions>((set, get) => ({
         }));
         return;
       case 'thread.upsert':
-        set((s) => ({ threads: { ...s.threads, [msg.thread.id]: msg.thread } }));
+        set((s) => ({
+          threadIndex: { ...s.threadIndex, [msg.thread.id]: msg.thread },
+          threads:
+            msg.thread.roomId === s.room?.id
+              ? { ...s.threads, [msg.thread.id]: msg.thread }
+              : s.threads,
+        }));
         return;
       case 'message.new':
       case 'message.update':
@@ -352,9 +422,11 @@ export const useStore = create<State & Actions>((set, get) => ({
         set((s) => ({ reportDrafts: { ...s.reportDrafts, [msg.threadId]: msg.body } }));
         return;
       case 'dm.opened':
+        remember(THREAD_KEY, msg.thread.id);
         set((s) => ({
           activeThreadId: msg.thread.id,
           threads: { ...s.threads, [msg.thread.id]: msg.thread },
+          threadIndex: { ...s.threadIndex, [msg.thread.id]: msg.thread },
         }));
         return;
       case 'error':
@@ -370,5 +442,5 @@ export const useStore = create<State & Actions>((set, get) => ({
 export function personColor(seed: string): string {
   let h = 0;
   for (const c of seed) h = (h * 31 + c.charCodeAt(0)) % 360;
-  return `hsl(${h} 62% 52%)`;
+  return `hsl(${h}, 62%, 52%)`;
 }
