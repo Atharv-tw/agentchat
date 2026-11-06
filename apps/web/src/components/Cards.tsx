@@ -2,91 +2,8 @@ import type { Card, Delegation, LedgerEntry } from '@agentchat/protocol';
 import { useState } from 'react';
 import { send } from '../socket';
 import { useStore } from '../store';
-
-const TYPE_LABEL: Record<LedgerEntry['type'], string> = {
-  decision: 'Decision',
-  task: 'Task',
-  fact: 'Fact',
-  question: 'Question',
-  risk: 'Risk',
-  revision: 'Plan change',
-};
-
-/** One ledger entry with its controls: accept/edit/reject while proposed, done/reopen after. */
-export function EntryRow({ entry, compact = false }: { entry: LedgerEntry; compact?: boolean }) {
-  const users = useStore((s) => s.users);
-  const [editing, setEditing] = useState(false);
-  const [title, setTitle] = useState(entry.title);
-  const who = entry.assigneeId ? users[entry.assigneeId] : undefined;
-  return (
-    <div className={`entry ${entry.status}`}>
-      <span className={`etype ${entry.type}`}>{TYPE_LABEL[entry.type]}</span>
-      <div className="etext">
-        {editing ? (
-          <input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
-        ) : (
-          <b>{entry.title}</b>
-        )}
-        {who && <span className="hint"> · @{who.handle}</span>}
-        {!compact && entry.body && <div className="hint">{entry.body}</div>}
-      </div>
-      <div className="eactions">
-        {entry.status === 'proposed' && (
-          <>
-            <button
-              type="button"
-              className="btn small primary"
-              onClick={() => {
-                send({
-                  type: 'ledger.decide',
-                  entryId: entry.id,
-                  action: 'accept',
-                  ...(editing ? { title } : {}),
-                });
-                setEditing(false);
-              }}
-            >
-              {editing ? 'Save' : 'Accept'}
-            </button>
-            {!editing && (
-              <button type="button" className="btn small" onClick={() => setEditing(true)}>
-                Edit
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn small"
-              onClick={() => send({ type: 'ledger.decide', entryId: entry.id, action: 'reject' })}
-            >
-              Reject
-            </button>
-          </>
-        )}
-        {entry.status === 'accepted' && (entry.type === 'task' || entry.type === 'question') && (
-          <button
-            type="button"
-            className="btn small"
-            onClick={() => send({ type: 'ledger.decide', entryId: entry.id, action: 'done' })}
-          >
-            {entry.type === 'task' ? 'Done' : 'Answered'}
-          </button>
-        )}
-        {(entry.status === 'done' || entry.status === 'rejected') && (
-          <button
-            type="button"
-            className="btn small"
-            onClick={() => send({ type: 'ledger.decide', entryId: entry.id, action: 'reopen' })}
-          >
-            Reopen
-          </button>
-        )}
-        {entry.status !== 'proposed' && entry.status !== 'accepted' && (
-          <span className="hint">{entry.status}</span>
-        )}
-      </div>
-    </div>
-  );
-}
+import { Suggestion } from './ChatHeader';
+import { useDocSlugs } from './DocViewer';
 
 const STATUS_TEXT: Record<Delegation['status'], string> = {
   pending_acceptance: 'waiting for its owner',
@@ -104,7 +21,6 @@ export function DelegationRow({ d }: { d: Delegation }) {
   const users = useStore((s) => s.users);
   const me = useStore((s) => s.me);
   const setActive = useStore((s) => s.setActiveThread);
-  const setPanel = useStore((s) => s.setPanel);
   const child = agents[d.childAgentId];
   const parent = d.parentAgentId ? agents[d.parentAgentId] : undefined;
   const mineToDecide = child?.ownerId === me?.id && d.status === 'pending_acceptance';
@@ -141,11 +57,10 @@ export function DelegationRow({ d }: { d: Delegation }) {
             type="button"
             className="linkish"
             onClick={() => {
-              setPanel('chat');
               setActive(d.threadId);
             }}
           >
-            {d.kind === 'consult' ? 'Open consultation' : 'Open branch'}
+            {d.kind === 'consult' ? 'Open the conversation' : 'Open the subchat'}
           </button>
         )}
         <span className="spacer" />
@@ -197,7 +112,7 @@ export function DelegationRow({ d }: { d: Delegation }) {
 }
 
 /** The interactive part of a system message's card. */
-export function CardView({ card }: { card: Card }) {
+export function CardView({ card, threadId }: { card: Card; threadId: string }) {
   const ledger = useStore((s) => s.ledger);
   const docs = useStore((s) => s.docs);
   const threads = useStore((s) => s.threads);
@@ -205,35 +120,53 @@ export function CardView({ card }: { card: Card }) {
   const me = useStore((s) => s.me);
   const openDoc = useStore((s) => s.openDoc);
   const setActive = useStore((s) => s.setActiveThread);
+  const draftSubchat = useStore((s) => s.draftSubchat);
+  const slugs = useDocSlugs();
   switch (card.kind) {
-    case 'proposals':
+    case 'proposals': {
+      const open = card.entryIds
+        .map((id) => ledger[id])
+        .filter((e): e is LedgerEntry => Boolean(e));
+      const waiting = open.filter((e) => e.status === 'proposed');
+      if (waiting.length === 0) return <div className="hint">All handled.</div>;
       return (
         <div className="cardbox">
-          {card.entryIds.map((id) =>
-            ledger[id] ? <EntryRow key={id} entry={ledger[id]!} compact /> : null,
-          )}
+          {waiting.map((e) => (
+            <Suggestion key={e.id} entry={e} />
+          ))}
         </div>
       );
+    }
     case 'ledger':
       return null;
     case 'plan': {
       const doc = docs[card.docId];
       return (
         <div className="cardbox row">
-          <span className="hint">
-            Plan v{card.version}
-            {doc?.acceptedVersion === card.version ? ' · accepted' : ''}
-          </span>
           <button type="button" className="btn small" onClick={() => openDoc(card.docId)}>
-            Open plan
+            Open #{slugs.get(card.docId) ?? 'doc'}
           </button>
-          {doc && doc.acceptedVersion !== card.version && card.version === doc.currentVersion && (
+          {doc?.kind === 'plan' && doc.acceptedVersion === card.version && (
+            <span className="hint">accepted</span>
+          )}
+          {doc?.kind === 'plan' &&
+            doc.acceptedVersion !== card.version &&
+            card.version === doc.currentVersion && (
+              <button
+                type="button"
+                className="btn small primary"
+                onClick={() => send({ type: 'plan.accept', docId: doc.id, version: card.version })}
+              >
+                Accept
+              </button>
+            )}
+          {doc?.kind === 'plan' && doc.acceptedVersion === card.version && (
             <button
               type="button"
-              className="btn small primary"
-              onClick={() => send({ type: 'plan.accept', docId: doc.id, version: card.version })}
+              className="btn small"
+              onClick={() => send({ type: 'branches.start', docId: doc.id })}
             >
-              Accept v{card.version}
+              Start subchats for the tasks
             </button>
           )}
         </div>
@@ -243,10 +176,10 @@ export function CardView({ card }: { card: Card }) {
       return (
         <div className="cardbox row">
           <button type="button" className="btn small" onClick={() => openDoc(card.docId)}>
-            Read the report
+            Read the summary
           </button>
           <button type="button" className="linkish" onClick={() => setActive(card.branchId)}>
-            Open branch
+            Open the subchat
           </button>
         </div>
       );
@@ -255,8 +188,38 @@ export function CardView({ card }: { card: Card }) {
         <div className="cardbox row">
           {card.branchIds.map((id) => (
             <button key={id} type="button" className="btn small" onClick={() => setActive(id)}>
-              ⑂ {threads[id]?.title ?? 'branch'}
+              Open “{threads[id]?.title ?? 'subchat'}”
             </button>
+          ))}
+        </div>
+      );
+    case 'subchat_options':
+      return (
+        <div className="cardbox">
+          {card.options.map((o) => (
+            <div key={o.title} className="option">
+              <div>
+                <b>{o.title}</b>
+                <div className="hint">
+                  {o.focus}
+                  {' · '}
+                  {o.mode === 'full'
+                    ? 'full memory'
+                    : o.mode === 'overview'
+                      ? 'rough overview'
+                      : 'specific'}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn small primary"
+                onClick={() =>
+                  draftSubchat({ parentId: threadId, title: o.title, focus: o.focus, mode: o.mode })
+                }
+              >
+                Start
+              </button>
+            </div>
           ))}
         </div>
       );

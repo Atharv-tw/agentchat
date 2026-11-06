@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { AgentCard } from './components/AgentCard';
+import { Chat } from './components/Chat';
 import { CreateAgent } from './components/CreateAgent';
-import { LeftPane, ReportDraft } from './components/Panels';
+import { DocViewer, ReportDraft } from './components/DocViewer';
+import { ContextMenu } from './components/Menu';
+import { NewSubchat } from './components/NewSubchat';
 import { RunInspector } from './components/RunInspector';
+import { Sidebar } from './components/Sidebar';
 import { Toasts } from './components/Toasts';
 import { TopBar } from './components/TopBar';
 import { connect, disconnect } from './socket';
@@ -10,7 +14,7 @@ import { personColor, useStore } from './store';
 import { World } from './world/World';
 
 const HANDLE_KEY = 'agentchat.devUser';
-const SPLIT_KEY = 'agentchat.split';
+const SPLIT_KEY = 'agentchat.split2';
 
 function remembered(key: string): string | null {
   try {
@@ -108,7 +112,7 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
   const creating = useStore((s) => s.creatingAgent);
   const editing = useStore((s) => (s.editingAgentId ? s.agents[s.editingAgentId] : undefined));
   const inspecting = useStore((s) => s.inspectingRunId);
-  const [split, setSplit] = useState(() => Number(remembered(SPLIT_KEY)) || 40);
+  const [split, setSplit] = useState(() => Number(remembered(SPLIT_KEY)) || 55);
   const mainRef = useRef<HTMLDivElement>(null);
 
   const startDrag = (e: React.PointerEvent) => {
@@ -116,13 +120,13 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
     const box = mainRef.current?.getBoundingClientRect();
     if (!box) return;
     const move = (ev: PointerEvent) => {
-      const pct = Math.min(70, Math.max(25, ((ev.clientX - box.left) / box.width) * 100));
+      const pct = Math.min(78, Math.max(35, ((ev.clientX - box.left) / box.width) * 100));
       setSplit(pct);
     };
     const up = (ev: PointerEvent) => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
-      const pct = Math.min(70, Math.max(25, ((ev.clientX - box.left) / box.width) * 100));
+      const pct = Math.min(78, Math.max(35, ((ev.clientX - box.left) / box.width) * 100));
       remember(SPLIT_KEY, String(Math.round(pct)));
     };
     window.addEventListener('pointermove', move);
@@ -134,7 +138,16 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
       <TopBar onSignOut={onSignOut} />
       <div className="main" ref={mainRef}>
         <section className="left" style={{ width: `${split}%` }}>
-          {room ? <LeftPane /> : <div className="empty">Connecting…</div>}
+          {room ? (
+            <div className="chatcol-wrap">
+              <Sidebar />
+              <div className="chatcol">
+                <Chat />
+              </div>
+            </div>
+          ) : (
+            <div className="empty">Connecting…</div>
+          )}
         </section>
         <div
           className="splitter"
@@ -150,7 +163,10 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
       {creating && <CreateAgent />}
       {editing && <CreateAgent agent={editing} />}
       {inspecting && <RunInspector runId={inspecting} />}
+      <NewSubchat />
+      <DocViewer />
       <ReportDraft />
+      <ContextMenu />
       <Toasts />
     </div>
   );

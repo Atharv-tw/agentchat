@@ -5,6 +5,8 @@ let ws: WebSocket | null = null;
 let handle: string | null = null;
 let backoff = 500;
 let joinedRoomId: string | null = null;
+/** True once the room is joined on this connection; actions wait until then. */
+let inRoom = false;
 const queue: string[] = [];
 
 /** Connects as a dev user. Reconnects on its own and rejoins the room it was in. */
@@ -22,8 +24,8 @@ function open(): void {
   ws = socket;
   socket.onopen = () => {
     backoff = 500;
+    inRoom = false;
     useStore.getState().setConnected(true);
-    for (const raw of queue.splice(0)) socket.send(raw);
   };
   socket.onmessage = (event) => {
     const msg = JSON.parse(event.data as string) as HubToClient;
@@ -32,9 +34,16 @@ function open(): void {
     if (msg.type === 'welcome') {
       const target = msg.rooms.find((r) => r.id === joinedRoomId) ?? msg.rooms[0];
       if (target) joinRoom(target.id);
+      else flush();
+    }
+    if (msg.type === 'snapshot') {
+      // Only now does the hub know which room this connection is in, so its replies reach us.
+      inRoom = true;
+      flush();
     }
   };
   socket.onclose = (event) => {
+    inRoom = false;
     useStore.getState().setConnected(false);
     if (ws !== socket) return;
     if (event.code === 4001) {
@@ -53,15 +62,22 @@ export function disconnect(): void {
   socket?.close();
 }
 
+function flush(): void {
+  if (ws?.readyState !== WebSocket.OPEN) return;
+  for (const raw of queue.splice(0)) ws.send(raw);
+}
+
 export function send(msg: ClientToHub): void {
   const raw = JSON.stringify(msg);
-  if (ws?.readyState === WebSocket.OPEN) ws.send(raw);
+  if (ws?.readyState === WebSocket.OPEN && inRoom) ws.send(raw);
   else queue.push(raw);
 }
 
 export function joinRoom(roomId: string): void {
   joinedRoomId = roomId;
-  send({ type: 'room.join', roomId });
+  inRoom = false;
+  const raw = JSON.stringify({ type: 'room.join', roomId } satisfies ClientToHub);
+  if (ws?.readyState === WebSocket.OPEN) ws.send(raw);
 }
 
 export function currentHandle(): string | null {

@@ -302,7 +302,7 @@ export function startBranches(
   if (made.length) {
     hub.postSystem(
       thread.id,
-      `Started ${made.length} branch${made.length === 1 ? '' : 'es'} from plan v${doc.acceptedVersion}.`,
+      `Started ${made.length} subchat${made.length === 1 ? '' : 's'} from the plan (v${doc.acceptedVersion}).`,
       {
         kind: 'branches',
         branchIds: made,
@@ -312,6 +312,6 @@ export function startBranches(
   if (problems.length)
     hub.postSystem(thread.id, `Some tasks could not start:\n${problems.join('\n')}`);
   if (!made.length && !problems.length)
-    hub.postSystem(thread.id, 'Every task in the plan already has its branch or assignment.');
+    hub.postSystem(thread.id, 'Every task in the plan already has its subchat or assignment.');
   return null;
 }

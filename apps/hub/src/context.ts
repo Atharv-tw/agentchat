@@ -102,7 +102,10 @@ function entryLine(e: LedgerEntry, ctx: Ctx): string {
 
 /** Ledger lines for a thread: its own entries, plus the room's decisions when it is a branch. */
 function ledgerItems(ctx: Ctx, thread: Thread): string[] {
-  const own = ctx.store.entries(thread.id, ['accepted', 'done']);
+  // Done entries drop out (finished tasks, things people chose to forget), except answered questions.
+  const own = ctx.store
+    .entries(thread.id, ['accepted', 'done'])
+    .filter((e) => e.status === 'accepted' || e.type === 'question');
   const parentDecisions =
     thread.kind === 'branch' && thread.parentId
       ? ctx.store.entries(thread.parentId, ['accepted']).filter((e) => e.type === 'decision')

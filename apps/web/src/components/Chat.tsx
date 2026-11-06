@@ -5,6 +5,9 @@ import remarkGfm from 'remark-gfm';
 import { send } from '../socket';
 import { personColor, type Stream, useStore } from '../store';
 import { CardView } from './Cards';
+import { ChatHeader } from './ChatHeader';
+import { useDocSlugs } from './DocViewer';
+import { useContextMenu } from './Menu';
 
 const EMPTY: Message[] = [];
 const GROUP_MS = 5 * 60_000;
@@ -13,57 +16,23 @@ export function Chat() {
   const room = useStore((s) => s.room)!;
   const threads = useStore((s) => s.threads);
   const activeId = useStore((s) => s.activeThreadId);
-  const setActive = useStore((s) => s.setActiveThread);
   const me = useStore((s) => s.me);
-
-  const tabs = useMemo(() => {
-    const list = Object.values(threads).filter((t) => t.roomId === room.id);
-    const main = list.filter((t) => t.kind === 'main');
-    // Consultation threads stay out of the tabs unless one is open.
-    const rest = list
-      .filter((t) => t.kind !== 'main' && (t.kind !== 'task' || t.id === activeId))
-      .sort((a, b) => a.createdAt - b.createdAt);
-    return [...main, ...rest];
-  }, [threads, room.id, activeId]);
-
-  const active = activeId ? threads[activeId] : tabs[0];
+  const main = useMemo(
+    () => Object.values(threads).find((t) => t.roomId === room.id && t.kind === 'main'),
+    [threads, room.id],
+  );
+  const active = (activeId ? threads[activeId] : undefined) ?? main;
 
   useEffect(() => {
     if (active) send({ type: 'thread.view', threadId: active.id });
   }, [active?.id]);
 
+  if (!active || !me) return null;
   return (
     <>
-      <nav className="tabs">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            className={`tab ${t.id === active?.id ? 'active' : ''}`}
-            onClick={() => setActive(t.id)}
-          >
-            <ThreadLabel thread={t} />
-          </button>
-        ))}
-      </nav>
+      <ChatHeader thread={active} />
       <Approvals />
-      {active && me && <ThreadView key={active.id} thread={active} />}
-    </>
-  );
-}
-
-function ThreadLabel({ thread }: { thread: Thread }) {
-  const agents = useStore((s) => s.agents);
-  if (thread.kind === 'main') return <># {thread.title}</>;
-  if (thread.kind === 'dm') {
-    const agent = agents[thread.memberAgentIds[0] ?? ''];
-    return <>DM · {agent?.name ?? thread.title}</>;
-  }
-  if (thread.kind === 'task') return <>⇄ {thread.title}</>;
-  return (
-    <>
-      ⑂ {thread.title}
-      {thread.status === 'reported' ? ' ✓' : ''}
+      <ThreadView key={active.id} thread={active} />
     </>
   );
 }
@@ -167,6 +136,15 @@ function EmptyThread({ thread }: { thread: Thread }) {
   const agents = useStore((s) => s.agents);
   const setCreating = useStore((s) => s.setCreatingAgent);
   const hasAgents = Object.values(agents).some((a) => a.retiredAt === null);
+  if (thread.kind === 'branch') {
+    return (
+      <div className="empty">
+        <h3>{thread.title}</h3>A subchat. What it remembers from where it started is in its first
+        doc. Mention an agent to bring it in, and use “Send a summary back” from its ⋯ menu when
+        you’re done.
+      </div>
+    );
+  }
   if (thread.kind === 'dm') {
     return (
       <div className="empty">
@@ -228,13 +206,27 @@ function MessageRow({ message: m, prev }: { message: Message; prev: Message | un
 function AuthorRow({ message: m, prev }: { message: Message; prev: Message | undefined }) {
   const author = useAuthor(m);
   const selectAgent = useStore((s) => s.selectAgent);
+  const thread = useStore((s) => s.threads[m.threadId]);
+  const draftSubchat = useStore((s) => s.draftSubchat);
+  const menu = useContextMenu();
+  const items = [
+    ...(thread && (thread.kind === 'main' || thread.kind === 'branch')
+      ? [
+          {
+            label: 'Start a subchat from here',
+            run: () => draftSubchat({ parentId: m.threadId, fromMessageId: m.id }),
+          },
+        ]
+      : []),
+    { label: 'Copy text', run: () => void navigator.clipboard?.writeText(m.body) },
+  ];
   const cont =
     prev !== undefined &&
     prev.authorKind === m.authorKind &&
     prev.authorId === m.authorId &&
     m.createdAt - prev.createdAt < GROUP_MS;
   return (
-    <div className={`msg ${cont ? 'cont' : ''}`}>
+    <div className={`msg ${cont ? 'cont' : ''}`} onContextMenu={(e) => menu(e, items)}>
       <span className="avatar" style={{ background: author.color }}>
         {author.name.slice(0, 1).toUpperCase()}
       </span>
@@ -289,7 +281,7 @@ function SystemRow({ message: m }: { message: Message }) {
     return (
       <div className="sys withcard">
         <div style={{ whiteSpace: 'pre-wrap' }}>{m.body}</div>
-        <CardView card={card} />
+        <CardView card={card} threadId={m.threadId} />
       </div>
     );
   }
@@ -300,36 +292,71 @@ function SystemRow({ message: m }: { message: Message }) {
   );
 }
 
+const DOC_NAME = /(^|[\s(])#([a-z0-9][a-z0-9-]{0,40})\b/g;
+
+/** Doc names people can mention, mapped back to their doc. */
+function useDocIdsBySlug(): Map<string, string> {
+  const slugs = useDocSlugs();
+  return useMemo(() => new Map([...slugs].map(([id, slug]) => [slug, id])), [slugs]);
+}
+
 function Markdown({ text }: { text: string }) {
+  const bySlug = useDocIdsBySlug();
+  const openDoc = useStore((s) => s.openDoc);
+  // Known #doc-names become links that open the doc.
+  const linked = text.replace(DOC_NAME, (whole, pre: string, slug: string) =>
+    bySlug.has(slug) ? `${pre}[#${slug}](agentchat-doc:${bySlug.get(slug)})` : whole,
+  );
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
+      urlTransform={(url) => url}
       components={{
-        a: ({ href, children }) => (
-          <a href={href} target="_blank" rel="noreferrer noopener">
-            {children}
-          </a>
-        ),
+        a: ({ href, children }) =>
+          href?.startsWith('agentchat-doc:') ? (
+            <button
+              type="button"
+              className="docmention"
+              onClick={() => openDoc(href.slice('agentchat-doc:'.length))}
+            >
+              {children}
+            </button>
+          ) : (
+            <a href={href} target="_blank" rel="noreferrer noopener">
+              {children}
+            </a>
+          ),
       }}
     >
-      {text}
+      {linked}
     </ReactMarkdown>
   );
 }
 
 function WithMentions({ text }: { text: string }) {
-  const parts = text.split(/(@[a-z0-9][a-z0-9_-]{0,31})/gi);
+  const bySlug = useDocIdsBySlug();
+  const openDoc = useStore((s) => s.openDoc);
+  const parts = text.split(/(@[a-z0-9][a-z0-9_-]{0,31}|#[a-z0-9][a-z0-9-]{0,40})/gi);
   return (
     <p style={{ whiteSpace: 'pre-wrap' }}>
-      {parts.map((p, i) =>
-        p.startsWith('@') ? (
-          <span key={i} className="mention">
-            {p}
-          </span>
-        ) : (
-          <Fragment key={i}>{p}</Fragment>
-        ),
-      )}
+      {parts.map((p, i) => {
+        if (p.startsWith('@')) {
+          return (
+            <span key={i} className="mention">
+              {p}
+            </span>
+          );
+        }
+        const doc = p.startsWith('#') ? bySlug.get(p.slice(1).toLowerCase()) : undefined;
+        if (doc) {
+          return (
+            <button key={i} type="button" className="docmention" onClick={() => openDoc(doc)}>
+              {p}
+            </button>
+          );
+        }
+        return <Fragment key={i}>{p}</Fragment>;
+      })}
     </p>
   );
 }
@@ -392,7 +419,7 @@ function Thinking({
 
 // ---------------------------------------------------------------------------
 
-type Suggestion = { label: string; insert: string; kind: string };
+type Suggestion = { label: string; insert: string; kind: string; sigil: '@' | '#' };
 
 function Composer({ thread }: { thread: Thread }) {
   const room = useStore((s) => s.room)!;
@@ -405,26 +432,47 @@ function Composer({ thread }: { thread: Thread }) {
   const [dismissed, setDismissed] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
 
+  const slugs = useDocSlugs();
+  const docs = useStore((s) => s.docs);
+  /** What is being typed after an @ (people and agents) or a # (docs), if anything. */
   const query = useMemo(() => {
     const before = text.slice(0, cursor);
-    const m = /(^|\s)@([a-z0-9_-]*)$/i.exec(before);
-    return m ? m[2]!.toLowerCase() : null;
+    const m = /(^|\s)([@#])([a-z0-9_-]*)$/i.exec(before);
+    return m ? { sigil: m[2] as '@' | '#', q: m[3]!.toLowerCase() } : null;
   }, [text, cursor]);
 
   const suggestions: Suggestion[] = useMemo(() => {
-    if (query === null || dismissed || thread.kind === 'dm') return [];
+    if (query === null || dismissed) return [];
+    if (query.sigil === '#') {
+      return Object.values(docs)
+        .filter((d) => d.kind !== 'brief')
+        .map((d) => ({
+          label: d.title,
+          insert: slugs.get(d.id) ?? '',
+          kind: 'doc',
+          sigil: '#' as const,
+        }))
+        .filter((d) => d.insert.startsWith(query.q) || d.label.toLowerCase().includes(query.q))
+        .slice(0, 8);
+    }
+    if (thread.kind === 'dm') return [];
     const roomAgents = room.agentIds
       .map((id) => agents[id])
       .filter((a): a is Agent => Boolean(a) && a!.retiredAt === null)
-      .map((a) => ({ label: a.name, insert: a.name, kind: 'agent' }));
+      .map((a) => ({ label: a.name, insert: a.name, kind: 'agent', sigil: '@' as const }));
     const people = room.memberIds
       .map((id) => users[id])
       .filter(Boolean)
-      .map((u) => ({ label: `${u!.displayName}`, insert: u!.handle, kind: 'person' }));
+      .map((u) => ({
+        label: `${u!.displayName}`,
+        insert: u!.handle,
+        kind: 'person',
+        sigil: '@' as const,
+      }));
     return [...roomAgents, ...people]
-      .filter((s) => s.insert.toLowerCase().startsWith(query))
+      .filter((s) => s.insert.toLowerCase().startsWith(query.q))
       .slice(0, 8);
-  }, [query, dismissed, room, agents, users, thread.kind]);
+  }, [query, dismissed, room, agents, users, thread.kind, docs, slugs]);
 
   useEffect(() => setPick(0), [query]);
 
@@ -436,7 +484,7 @@ function Composer({ thread }: { thread: Thread }) {
   }, [text]);
 
   const choose = (s: Suggestion) => {
-    const before = text.slice(0, cursor).replace(/@([a-z0-9_-]*)$/i, `@${s.insert} `);
+    const before = text.slice(0, cursor).replace(/[@#]([a-z0-9_-]*)$/i, `${s.sigil}${s.insert} `);
     const next = before + text.slice(cursor);
     setText(next);
     setCursor(before.length);
@@ -481,7 +529,9 @@ function Composer({ thread }: { thread: Thread }) {
   const dmAgent = thread.kind === 'dm' ? agents[thread.memberAgentIds[0] ?? ''] : undefined;
   const placeholder = dmAgent
     ? `Message ${dmAgent.name} privately`
-    : 'Message the room. Mention an agent with @ to call it.';
+    : thread.kind === 'branch'
+      ? 'Message this subchat. @ calls an agent, # mentions a doc.'
+      : 'Message the room. @ calls an agent, # mentions a doc.';
 
   return (
     <div className="composer">
@@ -497,8 +547,9 @@ function Composer({ thread }: { thread: Thread }) {
                 choose(s);
               }}
             >
-              @{s.insert}
-              {s.kind === 'person' && <span className="hint">{s.label}</span>}
+              {s.sigil}
+              {s.insert}
+              {s.kind !== 'agent' && <span className="hint">{s.label}</span>}
               <span className="kind">{s.kind}</span>
             </button>
           ))}

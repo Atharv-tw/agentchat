@@ -54,11 +54,25 @@ type State = {
   delegations: Record<string, Delegation>;
   /** Report drafts waiting for this person's approval, by branch. */
   reportDrafts: Record<string, string>;
-  panel: Panel;
   openDocId: string | null;
+  drawer: Drawer | null;
+  subchatDraft: SubchatDraft | null;
+  menu: MenuState | null;
 };
 
-export type Panel = 'chat' | 'plan' | 'ledger' | 'branches';
+export type Drawer = 'tasks' | 'docs' | 'memory';
+
+/** A subchat about to be started: from a chat, a message, or an agent's suggestion. */
+export type SubchatDraft = {
+  parentId: string;
+  title?: string;
+  focus?: string;
+  mode?: 'full' | 'overview' | 'specific';
+  fromMessageId?: string;
+};
+
+export type MenuItem = { label: string; run: () => void; danger?: boolean };
+export type MenuState = { x: number; y: number; items: MenuItem[] };
 
 type Actions = {
   apply(msg: HubToClient): void;
@@ -68,8 +82,10 @@ type Actions = {
   setCreatingAgent(open: boolean): void;
   setEditingAgent(id: string | null): void;
   inspectRun(id: string | null): void;
-  setPanel(panel: Panel): void;
   openDoc(id: string | null): void;
+  setDrawer(drawer: Drawer | null): void;
+  draftSubchat(draft: SubchatDraft | null): void;
+  openMenu(menu: MenuState | null): void;
   dropDraft(threadId: string): void;
   toast(text: string): void;
   dismissToast(id: number): void;
@@ -119,11 +135,15 @@ export const useStore = create<State & Actions>((set, get) => ({
   docComments: {},
   delegations: {},
   reportDrafts: {},
-  panel: 'chat',
   openDocId: null,
+  drawer: null,
+  subchatDraft: null,
+  menu: null,
 
-  setPanel: (panel) => set({ panel }),
-  openDoc: (openDocId) => set({ openDocId, panel: openDocId ? 'plan' : 'chat' }),
+  openDoc: (openDocId) => set({ openDocId, menu: null }),
+  setDrawer: (drawer) => set({ drawer }),
+  draftSubchat: (subchatDraft) => set({ subchatDraft, menu: null }),
+  openMenu: (menu) => set({ menu }),
   dropDraft: (threadId) =>
     set((s) => {
       const reportDrafts = { ...s.reportDrafts };
@@ -326,7 +346,6 @@ export const useStore = create<State & Actions>((set, get) => ({
       case 'dm.opened':
         set((s) => ({
           activeThreadId: msg.thread.id,
-          panel: 'chat',
           threads: { ...s.threads, [msg.thread.id]: msg.thread },
         }));
         return;
