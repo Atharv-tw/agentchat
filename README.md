@@ -24,14 +24,14 @@ drive it: `!slow`, `!fail`, `!approve`, `!read`, `!note <text>`, `!mention @x`, 
 
 ## Parts
 
-| Folder | What it is |
-|---|---|
-| `apps/hub` | The one server per group: rooms, threads, messages, agents, runs, ledger, plans, branches, delegation. Fastify + WebSocket + SQLite. |
-| `apps/bridge` | Runs on each person's laptop. Runs their agents with the Claude Agent SDK (Codex next) and keeps their private memory. Dials out to the hub. |
-| `apps/web` | The browser app: chat, plan and ledger tabs, 3D world (react-three-fiber) with a 2D map fallback. |
-| `packages/protocol` | Shared message and entity schemas (zod). |
-| `packages/core` | Pure logic: permissions, presence, context builder, mention parsing, templates. |
-| `docs/` | Design notes: `delegation.md`. |
+| Folder              | What it is                                                                                                                                   |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/hub`          | The one server per group: rooms, threads, messages, agents, runs, ledger, plans, branches, delegation. Fastify + WebSocket + SQLite.         |
+| `apps/bridge`       | Runs on each person's laptop. Runs their agents with the Claude Agent SDK (Codex next) and keeps their private memory. Dials out to the hub. |
+| `apps/web`          | The browser app: chat, plan and ledger tabs, 3D world (react-three-fiber) with a 2D map fallback.                                            |
+| `packages/protocol` | Shared message and entity schemas (zod).                                                                                                     |
+| `packages/core`     | Pure logic: permissions, presence, context builder, mention parsing, templates.                                                              |
+| `docs/`             | Design notes: `delegation.md`.                                                                                                               |
 
 ## Checks
 

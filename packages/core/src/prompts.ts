@@ -11,6 +11,7 @@ const THREAD_TEXT: Record<ThreadKind, string> = {
   main: 'You are in the main room thread, which everyone in the room reads.',
   branch: 'You are in a branch: a side session for one part of the work.',
   dm: 'You are in a private chat with your owner.',
+  task: 'You are answering a consultation from another agent, in a thread of its own.',
 };
 
 /** Rules every agent gets, whatever its template. */

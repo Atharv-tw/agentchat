@@ -16,7 +16,8 @@ export type RuntimeId = z.infer<typeof RuntimeId>;
 export const SessionMode = z.enum(['stateless', 'thread']);
 export type SessionMode = z.infer<typeof SessionMode>;
 
-export const ThreadKind = z.enum(['main', 'branch', 'dm']);
+/** `task` is a consultation's own thread, hidden from the tabs and opened from its card. */
+export const ThreadKind = z.enum(['main', 'branch', 'dm', 'task']);
 export type ThreadKind = z.infer<typeof ThreadKind>;
 
 export const AuthorKind = z.enum(['human', 'agent', 'system']);
@@ -62,7 +63,12 @@ export const Agent = z.object({
   model: z.string(),
   callRule: CallRule,
   allowedCallers: z.array(Id),
+  /** Other agents may consult it (short, read-only questions). */
   acceptsAgentCalls: z.boolean(),
+  /** Other agents may propose assignments to it; its owner still accepts each one. */
+  acceptsAssignments: z.boolean(),
+  /** A public one-liner other agents see when they look for help. */
+  skills: z.string(),
   toolPolicy: ToolPolicy,
   dailyRunCap: z.number().int().min(0),
   workspaceLabel: z.string().nullable(),
@@ -79,6 +85,13 @@ export const RoomSettings = z.object({
   chainLimit: z.number().int().min(0).max(5),
   /** Runs per day that people other than the owner may trigger on one agent. */
   guestRunCap: z.number().int().min(0),
+  /** Delegation limits; see docs/delegation.md. */
+  maxDepth: z.number().int().min(0).max(4),
+  maxChildrenPerTree: z.number().int().min(0).max(50),
+  maxConcurrentChildren: z.number().int().min(1).max(10),
+  treeTokenBudget: z.number().int().min(0),
+  /** Whether the scribe keeps a summary and proposes ledger entries. */
+  scribe: z.enum(['on', 'off']),
 });
 export type RoomSettings = z.infer<typeof RoomSettings>;
 
@@ -104,16 +117,23 @@ export const Thread = z.object({
   status: z.enum(['active', 'reported', 'closed']),
   memberUserIds: z.array(Id),
   memberAgentIds: z.array(Id),
+  briefDocId: Id.nullable(),
+  reportDocId: Id.nullable(),
+  delegationId: Id.nullable(),
   createdAt: z.number(),
 });
 export type Thread = z.infer<typeof Thread>;
 
 export const Card = z.discriminatedUnion('kind', [
-  z.object({
-    kind: z.literal('run_error'),
-    agentId: Id,
-    error: z.string(),
-  }),
+  z.object({ kind: z.literal('run_error'), agentId: Id, error: z.string() }),
+  /** The scribe's suggestions, each waiting for a person to accept, edit or reject. */
+  z.object({ kind: z.literal('proposals'), entryIds: z.array(Id) }),
+  /** A ledger entry a person wrote directly. */
+  z.object({ kind: z.literal('ledger'), entryId: Id }),
+  z.object({ kind: z.literal('plan'), docId: Id, version: z.number().int() }),
+  z.object({ kind: z.literal('report'), branchId: Id, docId: Id, version: z.number().int() }),
+  z.object({ kind: z.literal('branches'), branchIds: z.array(Id) }),
+  z.object({ kind: z.literal('delegation'), delegationIds: z.array(Id) }),
 ]);
 export type Card = z.infer<typeof Card>;
 
@@ -158,6 +178,8 @@ export const RunStatus = z.enum([
   'queued',
   'running',
   'waiting_approval',
+  /** Waiting for consultations it asked for; does not hold a bridge slot. */
+  'waiting_children',
   'done',
   'failed',
   'stopped',
@@ -165,10 +187,19 @@ export const RunStatus = z.enum([
 ]);
 export type RunStatus = z.infer<typeof RunStatus>;
 
+/** Why a run exists: answering a message, keeping the scribe's notes, a consultation, or a report draft. */
+export const RunPurpose = z.enum(['reply', 'scribe', 'consult', 'report']);
+export type RunPurpose = z.infer<typeof RunPurpose>;
+
 export const Run = z.object({
   id: Id,
   agentId: Id,
   threadId: Id,
+  purpose: RunPurpose,
+  parentRunId: Id.nullable(),
+  rootRunId: Id.nullable(),
+  depth: z.number().int(),
+  delegationId: Id.nullable(),
   triggeredBy: Id.nullable(),
   triggerMessageId: Id.nullable(),
   status: RunStatus,
@@ -223,3 +254,131 @@ export const ContextManifest = z.object({
   messageIds: z.array(Id),
 });
 export type ContextManifest = z.infer<typeof ContextManifest>;
+
+/** `revision` is a change people want in the plan; accepting it makes it a plan comment. */
+export const LedgerType = z.enum(['decision', 'task', 'fact', 'question', 'risk', 'revision']);
+export type LedgerType = z.infer<typeof LedgerType>;
+
+/** Shared memory of a room (or of one branch). Only people accept entries. */
+export const LedgerEntry = z.object({
+  id: Id,
+  roomId: Id,
+  threadId: Id,
+  type: LedgerType,
+  title: z.string(),
+  body: z.string(),
+  status: z.enum(['proposed', 'accepted', 'rejected', 'superseded', 'done']),
+  assigneeId: Id.nullable(),
+  agentId: Id.nullable(),
+  planTaskId: z.string().nullable(),
+  sourceMessageIds: z.array(Id),
+  proposedBy: z.enum(['scribe', 'human', 'agent', 'system']),
+  decidedBy: Id.nullable(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+export type LedgerEntry = z.infer<typeof LedgerEntry>;
+
+export const Summary = z.object({
+  threadId: Id,
+  chapter: z.number().int(),
+  body: z.string(),
+  uptoSeq: z.number().int(),
+  closed: z.boolean(),
+  updatedAt: z.number(),
+});
+export type Summary = z.infer<typeof Summary>;
+
+export const DocKind = z.enum(['plan', 'brief', 'report']);
+export type DocKind = z.infer<typeof DocKind>;
+
+export const Doc = z.object({
+  id: Id,
+  roomId: Id,
+  threadId: Id,
+  kind: DocKind,
+  title: z.string(),
+  currentVersion: z.number().int(),
+  /** For plans: the version people accepted, if any. For reports: the approved version. */
+  acceptedVersion: z.number().int().nullable(),
+  createdAt: z.number(),
+});
+export type Doc = z.infer<typeof Doc>;
+
+export const DocVersion = z.object({
+  docId: Id,
+  version: z.number().int(),
+  body: z.string(),
+  changeSummary: z.string(),
+  authorKind: AuthorKind,
+  authorId: Id.nullable(),
+  createdAt: z.number(),
+});
+export type DocVersion = z.infer<typeof DocVersion>;
+
+export const DocComment = z.object({
+  id: Id,
+  docId: Id,
+  version: z.number().int(),
+  anchor: z.string(),
+  body: z.string(),
+  authorKind: AuthorKind,
+  authorId: Id.nullable(),
+  status: z.enum(['open', 'addressed', 'dismissed']),
+  addressedIn: z.number().int().nullable(),
+  createdAt: z.number(),
+});
+export type DocComment = z.infer<typeof DocComment>;
+
+export const DelegationKind = z.enum(['consult', 'assign']);
+export type DelegationKind = z.infer<typeof DelegationKind>;
+
+export const DelegationStatus = z.enum([
+  'pending_acceptance',
+  'queued',
+  'running',
+  'done',
+  'failed',
+  'expired',
+  'cancelled',
+  'declined',
+]);
+export type DelegationStatus = z.infer<typeof DelegationStatus>;
+
+export const Findings = z.object({
+  summary: z.string(),
+  findings: z.array(z.string()),
+  confidence: z.enum(['low', 'medium', 'high']),
+  openQuestions: z.array(z.string()),
+  sources: z.array(z.string()),
+});
+export type Findings = z.infer<typeof Findings>;
+
+/** One agent asking another, through the hub. See docs/delegation.md. */
+export const Delegation = z.object({
+  id: Id,
+  roomId: Id,
+  kind: DelegationKind,
+  status: DelegationStatus,
+  parentRunId: Id.nullable(),
+  rootRunId: Id.nullable(),
+  parentAgentId: Id.nullable(),
+  parentThreadId: Id,
+  childAgentId: Id,
+  originUserId: Id,
+  depth: z.number().int(),
+  title: z.string(),
+  brief: z.string(),
+  shared: z.array(z.string()),
+  planTaskId: z.string().nullable(),
+  childRunId: Id.nullable(),
+  threadId: Id.nullable(),
+  findings: Findings.nullable(),
+  error: z.string().nullable(),
+  tokens: z.number().int(),
+  notify: z.boolean(),
+  createdAt: z.number(),
+  deadlineAt: z.number().nullable(),
+  endedAt: z.number().nullable(),
+});
+export type Delegation = z.infer<typeof Delegation>;

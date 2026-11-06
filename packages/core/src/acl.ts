@@ -61,7 +61,9 @@ export function canCall(input: {
 export function canSeeThread(thread: Thread, userId: string, room: Room): boolean {
   if (!room.memberIds.includes(userId)) return false;
   if (thread.kind === 'main') return true;
-  if (thread.kind === 'branch' && thread.visibility === 'room') return true;
+  // Branches and consultations open to the room are readable by everyone in it.
+  if ((thread.kind === 'branch' || thread.kind === 'task') && thread.visibility === 'room')
+    return true;
   return thread.memberUserIds.includes(userId);
 }
 

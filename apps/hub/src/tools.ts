@@ -1,44 +1,66 @@
 import type { Message } from '@agentchat/protocol';
-import { BASE_TOOLS } from './runs';
+import type { HubApi } from './api';
+import { reportBack } from './branches';
+import type { Delegations } from './delegation';
+import { planWrite } from './plans';
 import type { RunRecord, Store } from './store';
-import type { Templates } from './templates';
 
 /** Tools the bridge answers itself, without asking the hub. */
 const BRIDGE_TOOLS = new Set(['memory_read', 'memory_write', 'memory_search']);
-
 const MAX_READ = 100;
 const MAX_SEARCH = 20;
 
 /**
- * Runs an Agentchat tool for a live run, scoped to that run's thread. Throws with a message the
- * agent can read when the call is not allowed.
+ * Runs an Agentchat tool for a live run. `allowed` is the tool list that run was started with, so
+ * a run can never call a tool it was not given. Throws with a message the agent can read.
+ * `consult_agents` answers later, through `respond`.
  */
 export function runHubTool(
-  store: Store,
-  templates: Templates,
+  hub: HubApi,
+  delegations: Delegations,
   run: RunRecord,
+  allowed: string[],
   name: string,
   args: Record<string, unknown>,
-): unknown {
-  const agent = store.agent(run.agentId);
-  if (!agent) throw new Error('agent not found');
-  const allowed = [...BASE_TOOLS, ...templates.get(agent.template).template.tools];
+  respond: (result: unknown) => void,
+): { sync: true; result: unknown } | { sync: false } {
   if (!allowed.includes(name) || BRIDGE_TOOLS.has(name))
     throw new Error(`tool ${name} is not available`);
-
   switch (name) {
     case 'read_messages': {
       const from = int(args.from_seq, 1);
       const to = Math.min(int(args.to_seq, from + MAX_READ - 1), from + MAX_READ - 1);
-      const msgs = store.messagesAfter(run.threadId, from - 1, to - from + 1);
-      return render(store, msgs) || 'No messages in that range.';
+      const msgs = hub.store.messagesAfter(run.threadId, from - 1, to - from + 1);
+      return { sync: true, result: render(hub.store, msgs) || 'No messages in that range.' };
     }
     case 'search_messages': {
       const query = String(args.query ?? '').trim();
       if (!query) throw new Error('query is required');
       const limit = Math.min(int(args.limit, 10), MAX_SEARCH);
-      return render(store, store.searchMessages(run.threadId, query, limit)) || 'No matches.';
+      return {
+        sync: true,
+        result:
+          render(hub.store, hub.store.searchMessages(run.threadId, query, limit)) || 'No matches.',
+      };
     }
+    case 'plan_write':
+      return { sync: true, result: planWrite(hub, run, args) };
+    case 'list_agents':
+      return { sync: true, result: delegations.listAgents(run, args) };
+    case 'consult_agents':
+      delegations.consult(run, args, respond);
+      return { sync: false };
+    case 'assign_agent':
+      return { sync: true, result: delegations.assignFromRun(run, args) };
+    case 'check_delegations':
+      return { sync: true, result: delegations.check(run) };
+    case 'cancel_delegation': {
+      const problem = delegations.cancel(String(args.id ?? ''), { run });
+      if (problem) throw new Error(problem);
+      return { sync: true, result: 'Cancelled.' };
+    }
+    case 'report_back':
+      return { sync: true, result: reportBack(hub, run, args) };
     default:
       throw new Error(`tool ${name} is not available`);
   }

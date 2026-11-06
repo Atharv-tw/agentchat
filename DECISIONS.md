@@ -1,9 +1,8 @@
 # Decisions
 
 Newest last. Each: the decision, why, and what else was considered.
-
 - **Hub + one bridge per person, from day one, even locally.** The hub is the only thing browsers talk to and the only place permissions are decided; bridges run agents on their owner's machine with that machine's Claude Code / Codex login. Considered: one local server that also runs agents (simpler now, rewrite later for friends) and a hosted runner holding everyone's credentials (not allowed for plan logins, and a credential honeypot).
-- **Plan login, not API keys, by default.** The bridge strips `ANTHROPIC_API_KEY` unless `AGENTCHAT_CLAUDE_AUTH=apikey`. Anthropic counts Agent SDK use against plan limits but bars third-party *products* from offering claude.ai login without approval, so this stays a private tool.
+- **Plan login, not API keys, by default.** The bridge strips `ANTHROPIC_API_KEY` unless `AGENTCHAT_CLAUDE_AUTH=apikey`. Anthropic counts Agent SDK use against plan limits but bars third-party _products_ from offering claude.ai login without approval, so this stays a private tool.
 - **Agents' default settings never inherit the owner's global Claude setup** (`settingSources: []`, `['project']` for coders), so agents don't pick up personal CLAUDE.md files, skills or hooks.
 - **Runtime session ids live on the hub's runs table**, not in a bridge-side `sessions.json` as first planned: one source of truth, and the hub already decides when to resume.
 - **Agentchat tools pass through `canUseTool`, not `allowedTools`.** The SDK warns that bare `allowedTools` entries skip the permission callback; routing everything through one callback keeps one place that decides.

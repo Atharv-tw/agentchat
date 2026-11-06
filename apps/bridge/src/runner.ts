@@ -6,6 +6,8 @@ import { type RunContext, type RunSink, type Runtime, StoppedError } from './run
 import { buildTools } from './tools';
 
 const TOOL_TIMEOUT_MS = 30_000;
+/** Consultations wait for other agents, up to the hub's own deadline. */
+const LONG_TOOLS: Record<string, number> = { consult_agents: 10 * 60_000 };
 const MAX_SUMMARY = 600;
 
 type Pending<T> = { runId: string; resolve: (value: T) => void; reject?: (err: Error) => void };
@@ -149,7 +151,7 @@ export class Runner {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         if (this.calls.delete(callId)) reject(new Error('The hub did not answer in time.'));
-      }, TOOL_TIMEOUT_MS);
+      }, LONG_TOOLS[name] ?? TOOL_TIMEOUT_MS);
       this.calls.set(callId, {
         runId,
         resolve: (v) => {

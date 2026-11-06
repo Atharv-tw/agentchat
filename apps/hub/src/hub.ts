@@ -19,12 +19,20 @@ import {
   type HumanPresence,
   type Message,
   type Room,
+  type RuntimeId,
   type RuntimeStatus,
   type Thread,
   type User,
 } from '@agentchat/protocol';
 import type { WebSocket } from 'ws';
-import { RunManager, type RunPort } from './runs';
+import type { HubApi } from './api';
+import { approveReport, createBranch, reportFinished, requestReport } from './branches';
+import { type BuiltRun, replyContext, reportContext } from './context';
+import { Delegations } from './delegation';
+import { decideEntry, slashCommand } from './ledger';
+import { acceptPlan, commentOnDoc, revisionToComment, startBranches } from './plans';
+import { RunManager, type RunOutcome, type RunPort } from './runs';
+import { Scribe } from './scribe';
 import { publicRun, type RunRecord, type Store } from './store';
 import type { Templates } from './templates';
 import { runHubTool } from './tools';
@@ -49,8 +57,15 @@ const SNAPSHOT_MAIN = 100;
 const SNAPSHOT_OTHER = 50;
 const HISTORY_PAGE = 100;
 
-export class Hub implements RunPort {
+export type HubOptions = {
+  /** Force the scribe onto one runtime (tests use `fake`). */
+  scribeRuntime?: RuntimeId | null;
+};
+
+export class Hub implements RunPort, HubApi {
   readonly runs: RunManager;
+  readonly scribe: Scribe;
+  readonly delegations: Delegations;
   private readonly clients = new Set<ClientConn>();
   private readonly bridges = new Map<string, BridgeConn>();
   private readonly presenceTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -59,8 +74,11 @@ export class Hub implements RunPort {
   constructor(
     readonly store: Store,
     readonly templates: Templates,
+    opts: HubOptions = {},
   ) {
-    this.runs = new RunManager(store, templates, this);
+    this.runs = new RunManager(store, this);
+    this.scribe = new Scribe(this, opts.scribeRuntime ?? null);
+    this.delegations = new Delegations(this, (userId) => this.bridges.has(userId));
     this.runs.recover();
     this.timer = setInterval(() => this.tick(), 15_000);
     this.timer.unref();
@@ -68,17 +86,39 @@ export class Hub implements RunPort {
 
   close(): void {
     clearInterval(this.timer);
+    this.scribe.close();
+    this.delegations.close();
     for (const t of this.presenceTimers.values()) clearTimeout(t);
     for (const c of this.clients) c.ws.close();
     for (const b of this.bridges.values()) b.ws.close();
   }
 
-  private tick(): void {
-    const now = Date.now();
+  tick(now = Date.now()): void {
     for (const b of this.bridges.values()) {
       if (now - b.lastPing > HEARTBEAT_TIMEOUT_MS) b.ws.terminate();
     }
     this.runs.sweep(now);
+    this.delegations.sweep(now);
+  }
+
+  // ---------------------------------------------------------------------------
+  // HubApi
+  // ---------------------------------------------------------------------------
+
+  bridgeRuntimes(userId: string): RuntimeStatus[] | null {
+    return this.bridges.get(userId)?.runtimes ?? null;
+  }
+
+  roomOf(thread: Thread): Room | null {
+    return this.store.room(thread.roomId);
+  }
+
+  private scribeRuntime(ownerId: string): 'claude' | 'fake' | null {
+    const runtimes = this.bridgeRuntimes(ownerId);
+    if (!runtimes) return null;
+    if (runtimes.some((r) => r.id === 'claude' && r.ok)) return 'claude';
+    if (runtimes.some((r) => r.id === 'fake' && r.ok)) return 'fake';
+    return null;
   }
 
   // ---------------------------------------------------------------------------
@@ -117,33 +157,34 @@ export class Hub implements RunPort {
       return;
     }
     try {
-      this.handleClient(conn, msg);
+      const problem = this.handleClient(conn, msg);
+      if (problem) this.send(conn.ws, { type: 'error', message: problem });
     } catch (err) {
       console.error('[hub] client handler failed', err);
       this.send(conn.ws, { type: 'error', message: (err as Error).message });
     }
   }
 
-  private handleClient(conn: ClientConn, msg: ClientToHub): void {
-    const fail = (message: string) => this.send(conn.ws, { type: 'error', message });
+  /** Handles one request from a browser. Returns a problem to show, or nothing. */
+  private handleClient(conn: ClientConn, msg: ClientToHub): string | null | undefined {
+    const me = conn.userId;
     switch (msg.type) {
       case 'room.create': {
-        const room = this.store.createRoom(msg.name.trim(), conn.userId);
+        const room = this.store.createRoom(msg.name.trim(), me);
         this.send(conn.ws, { type: 'room.upsert', room });
         this.joinRoom(conn, room);
         return;
       }
       case 'room.join': {
         const room = this.store.room(msg.roomId);
-        if (!room?.memberIds.includes(conn.userId)) return fail('You are not in that room.');
+        if (!room?.memberIds.includes(me)) return 'You are not in that room.';
         this.joinRoom(conn, room);
         return;
       }
       case 'room.addMember': {
         const room = this.store.room(msg.roomId);
-        if (!room || room.ownerId !== conn.userId)
-          return fail('Only the room owner can add people.');
-        if (!this.store.user(msg.userId)) return fail('No such person.');
+        if (!room || room.ownerId !== me) return 'Only the room owner can add people.';
+        if (!this.store.user(msg.userId)) return 'No such person.';
         this.store.addMember(room.id, msg.userId);
         const updated = this.store.room(room.id)!;
         this.broadcastRoom(room.id, { type: 'room.upsert', room: updated });
@@ -154,29 +195,8 @@ export class Hub implements RunPort {
         );
         return;
       }
-      case 'message.send': {
-        const thread = this.store.thread(msg.threadId);
-        const room = thread ? this.store.room(thread.roomId) : null;
-        if (!thread || !room || !canWriteThread(thread, conn.userId, room)) {
-          return fail('You cannot post in that thread.');
-        }
-        const mentioned = this.resolveMentions(msg.body, thread, room);
-        const message = this.store.addMessage({
-          threadId: thread.id,
-          authorKind: 'human',
-          authorId: conn.userId,
-          body: msg.body,
-          mentions: mentioned.map((a) => a.id),
-        });
-        this.send(conn.ws, { type: 'ack', clientId: msg.clientId, messageId: message.id });
-        this.broadcastThread(thread, { type: 'message.new', message });
-        this.triggerAgents(message, thread, room, mentioned, {
-          kind: 'human',
-          originUserId: conn.userId,
-          chainDepth: 0,
-        });
-        return;
-      }
+      case 'message.send':
+        return this.onHumanMessage(conn, msg.threadId, msg.body, msg.clientId);
       case 'thread.view': {
         conn.viewing = msg.threadId;
         if (conn.roomId) this.schedulePresence(conn.roomId);
@@ -185,9 +205,8 @@ export class Hub implements RunPort {
       case 'thread.history': {
         const thread = this.store.thread(msg.threadId);
         const room = thread ? this.store.room(thread.roomId) : null;
-        if (!thread || !room || !canSeeThread(thread, conn.userId, room)) {
-          return fail('You cannot read that thread.');
-        }
+        if (!thread || !room || !canSeeThread(thread, me, room))
+          return 'You cannot read that thread.';
         const messages = this.store.messages(thread.id, HISTORY_PAGE + 1, msg.beforeSeq);
         const hasMore = messages.length > HISTORY_PAGE;
         this.send(conn.ws, {
@@ -202,11 +221,10 @@ export class Hub implements RunPort {
         return this.createAgent(conn, msg.roomId, msg.spec);
       case 'agent.update': {
         const agent = this.store.agent(msg.agentId);
-        if (!agent || !canControlAgent(agent, conn.userId))
-          return fail('Only its owner can change it.');
+        if (!agent || !canControlAgent(agent, me)) return 'Only its owner can change it.';
         const { workspacePath, ...patch } = msg.patch;
         if (workspacePath !== undefined && !this.provision(agent, workspacePath)) {
-          return fail('Start your bridge to change where this agent works.');
+          return 'Start your bridge to change where this agent works.';
         }
         const updated = this.store.updateAgent(agent.id, {
           ...patch,
@@ -219,15 +237,13 @@ export class Hub implements RunPort {
       }
       case 'agent.stop': {
         const agent = this.store.agent(msg.agentId);
-        if (!agent || !canControlAgent(agent, conn.userId))
-          return fail('Only its owner can stop it.');
+        if (!agent || !canControlAgent(agent, me)) return 'Only its owner can stop it.';
         this.runs.stop(agent.id);
         return;
       }
       case 'agent.retire': {
         const agent = this.store.agent(msg.agentId);
-        if (!agent || !canControlAgent(agent, conn.userId))
-          return fail('Only its owner can retire it.');
+        if (!agent || !canControlAgent(agent, me)) return 'Only its owner can retire it.';
         this.runs.stop(agent.id);
         const retired = this.store.updateAgent(agent.id, { retiredAt: Date.now() });
         const sent = this.sendToBridge(agent.ownerId, {
@@ -236,19 +252,17 @@ export class Hub implements RunPort {
           deleteMemory: msg.deleteMemory,
         });
         this.agentChanged(retired);
-        if (msg.deleteMemory && !sent) {
-          fail(`${agent.name} is retired, but its memory was kept because your bridge is offline.`);
-        }
+        if (msg.deleteMemory && !sent)
+          return `${agent.name} is retired, but its memory was kept because your bridge is offline.`;
         return;
       }
       case 'dm.open': {
         const room = this.store.room(msg.roomId);
         const agent = this.store.agent(msg.agentId);
-        if (!room?.memberIds.includes(conn.userId) || !agent || !room.agentIds.includes(agent.id)) {
-          return fail('That agent is not in this room.');
-        }
-        if (agent.ownerId !== conn.userId) return fail('For now you can only DM your own agents.');
-        const thread = this.store.dmThread(room.id, conn.userId, agent);
+        if (!room?.memberIds.includes(me) || !agent || !room.agentIds.includes(agent.id))
+          return 'That agent is not in this room.';
+        if (agent.ownerId !== me) return 'For now you can only DM your own agents.';
+        const thread = this.store.dmThread(room.id, me, agent);
         this.send(conn.ws, { type: 'thread.upsert', thread });
         this.send(conn.ws, {
           type: 'history',
@@ -259,12 +273,134 @@ export class Hub implements RunPort {
         this.send(conn.ws, { type: 'dm.opened', thread });
         return;
       }
-      case 'approval.decide': {
-        const error = this.runs.decide(msg.approvalId, msg.allow, conn.userId);
-        if (error) fail(error);
+      case 'approval.decide':
+        return this.runs.decide(msg.approvalId, msg.allow, me);
+      case 'ledger.decide':
+        return decideEntry(this, me, msg, (entry, userId) =>
+          revisionToComment(this, entry, userId),
+        );
+      case 'scribe.run': {
+        const thread = this.store.thread(msg.threadId);
+        const room = thread ? this.store.room(thread.roomId) : null;
+        if (!thread || !room || !canWriteThread(thread, me, room))
+          return 'You cannot do that here.';
+        return this.scribe.run(thread.id, true);
+      }
+      case 'doc.open': {
+        const doc = this.store.doc(msg.docId);
+        const thread = doc ? this.store.thread(doc.threadId) : null;
+        const room = thread ? this.store.room(thread.roomId) : null;
+        if (!doc || !thread || !room || !canSeeThread(thread, me, room))
+          return 'You cannot read that document.';
+        this.send(conn.ws, {
+          type: 'doc.detail',
+          docId: doc.id,
+          versions: this.store.versions(doc.id),
+          comments: this.store.comments(doc.id),
+        });
+        return;
+      }
+      case 'doc.comment':
+        return commentOnDoc(this, me, msg);
+      case 'comment.resolve': {
+        const comment = this.store.comment(msg.commentId);
+        const doc = comment ? this.store.doc(comment.docId) : null;
+        const thread = doc ? this.store.thread(doc.threadId) : null;
+        const room = thread ? this.store.room(thread.roomId) : null;
+        if (!comment || !thread || !room || !canWriteThread(thread, me, room))
+          return 'You cannot change that comment.';
+        this.broadcastThread(thread, {
+          type: 'comment.upsert',
+          comment: this.store.updateComment(comment.id, { status: msg.status }),
+        });
+        return;
+      }
+      case 'plan.accept':
+        return acceptPlan(this, me, msg.docId, msg.version);
+      case 'branches.start':
+        return startBranches(this, me, msg.docId, (input) =>
+          this.delegations.assignFromPlan(input),
+        );
+      case 'branch.create': {
+        const parent = this.store.thread(msg.parentThreadId);
+        const room = parent ? this.store.room(parent.roomId) : null;
+        if (
+          !parent ||
+          !room ||
+          (parent.kind !== 'main' && parent.kind !== 'branch') ||
+          !canWriteThread(parent, me, room)
+        ) {
+          return 'You cannot start a branch from there.';
+        }
+        const thread = createBranch(this, {
+          room,
+          parent,
+          ownerId: me,
+          title: msg.title,
+          brief: msg.brief || `# Brief: ${msg.title}`,
+          agentIds: [],
+          byUserId: me,
+        });
+        this.send(conn.ws, { type: 'dm.opened', thread });
+        return;
+      }
+      case 'report.draft':
+        return requestReport(this, me, msg.threadId, (ownerId) => this.scribeRuntime(ownerId));
+      case 'report.approve':
+        return approveReport(this, me, msg, (thread, docId) =>
+          this.delegations.branchReported(thread, docId),
+        );
+      case 'delegation.decide':
+        return this.delegations.decide(me, msg.delegationId, msg.accept);
+      case 'delegation.cancel':
+        return this.delegations.cancel(msg.delegationId, { userId: me });
+      case 'run.stopTree': {
+        const run = this.store.run(msg.runId);
+        const root = run ? (run.rootRunId ?? run.id) : null;
+        const rootRun = root ? this.store.run(root) : null;
+        const agent = rootRun ? this.store.agent(rootRun.agentId) : null;
+        if (!rootRun || !agent || (rootRun.originUserId !== me && agent.ownerId !== me))
+          return 'You cannot stop that.';
+        this.runs.stopTree(rootRun.id);
         return;
       }
     }
+  }
+
+  private onHumanMessage(
+    conn: ClientConn,
+    threadId: string,
+    body: string,
+    clientId: string,
+  ): string | null {
+    const thread = this.store.thread(threadId);
+    const room = thread ? this.store.room(thread.roomId) : null;
+    if (!thread || !room || !canWriteThread(thread, conn.userId, room))
+      return 'You cannot post in that thread.';
+    if (
+      body.trim().startsWith('/') &&
+      slashCommand(this, conn.userId, thread, room, body, (id) => this.scribe.run(id, true))
+    ) {
+      this.send(conn.ws, { type: 'ack', clientId, messageId: '' });
+      return null;
+    }
+    const mentioned = this.resolveMentions(body, thread, room);
+    const message = this.store.addMessage({
+      threadId: thread.id,
+      authorKind: 'human',
+      authorId: conn.userId,
+      body,
+      mentions: mentioned.map((a) => a.id),
+    });
+    this.send(conn.ws, { type: 'ack', clientId, messageId: message.id });
+    this.broadcastThread(thread, { type: 'message.new', message });
+    this.triggerAgents(message, thread, room, mentioned, {
+      kind: 'human',
+      originUserId: conn.userId,
+      chainDepth: 0,
+    });
+    this.scribe.noteMessage(thread);
+    return null;
   }
 
   private joinRoom(conn: ClientConn, room: Room): void {
@@ -273,49 +409,48 @@ export class Hub implements RunPort {
     const threads = this.store
       .threadsForRoom(room.id)
       .filter((t) => canSeeThread(t, conn.userId, room));
+    const visible = new Set(threads.map((t) => t.id));
     const messages = threads.flatMap((t) =>
       this.store.messages(t.id, t.kind === 'main' ? SNAPSHOT_MAIN : SNAPSHOT_OTHER),
     );
-    const agents = this.store.agentsEverInRoom(room.id);
-    const liveRuns = this.store
-      .runsWithStatus(['queued', 'running', 'waiting_approval'])
-      .filter((r) => room.agentIds.includes(r.agentId))
-      .map(publicRun);
     const presence = this.presence(room);
     this.send(conn.ws, {
       type: 'snapshot',
       room,
       threads,
       messages,
-      agents,
-      runs: liveRuns,
+      agents: this.store.agentsEverInRoom(room.id),
+      runs: this.store
+        .runsWithStatus(['queued', 'running', 'waiting_approval', 'waiting_children'])
+        .filter((r) => room.agentIds.includes(r.agentId))
+        .map(publicRun),
       agentPresence: presence.agents,
       humanPresence: presence.humans,
       approvals: this.store
         .pendingApprovalsForOwner(conn.userId)
         .filter((a) => room.agentIds.includes(a.agentId)),
+      ledger: this.store.roomEntries(room.id).filter((e) => visible.has(e.threadId)),
+      summaries: this.store.roomSummaries(room.id).filter((s) => visible.has(s.threadId)),
+      docs: this.store.docsForRoom(room.id).filter((d) => visible.has(d.threadId)),
+      delegations: this.store
+        .delegationsForRoom(room.id)
+        .filter((d) => visible.has(d.parentThreadId)),
     });
     this.schedulePresence(room.id);
   }
 
-  private createAgent(conn: ClientConn, roomId: string, spec: AgentSpec): void {
-    const fail = (message: string) => this.send(conn.ws, { type: 'error', message });
+  private createAgent(conn: ClientConn, roomId: string, spec: AgentSpec): string | null {
     const room = this.store.room(roomId);
-    if (!room?.memberIds.includes(conn.userId)) return fail('You are not in that room.');
-    if (
-      !this.templates.has(spec.template) ||
-      !this.templates.listed().some((t) => t.id === spec.template)
-    ) {
-      return fail('Unknown agent type.');
-    }
+    if (!room?.memberIds.includes(conn.userId)) return 'You are not in that room.';
+    if (!this.templates.listed().some((t) => t.id === spec.template)) return 'Unknown agent type.';
     const name = spec.name.toLowerCase();
     const taken =
+      name === 'scribe' ||
       this.store.agentsForRoom(room.id).some((a) => a.name.toLowerCase() === name) ||
       room.memberIds.some((id) => this.store.user(id)?.handle === name);
-    if (taken) return fail(`The name @${name} is already taken in this room.`);
-    if (spec.workspacePath && !this.bridges.has(conn.userId)) {
-      return fail('Start your bridge to create an agent that works in a folder.');
-    }
+    if (taken) return `The name @${name} is already taken in this room.`;
+    if (spec.workspacePath && !this.bridges.has(conn.userId))
+      return 'Start your bridge to create an agent that works in a folder.';
     const template = this.templates.get(spec.template).template;
     const runtime = spec.runtime ?? template.runtime;
     const agent = this.store.createAgent(
@@ -328,6 +463,8 @@ export class Hub implements RunPort {
         callRule: spec.callRule,
         allowedCallers: spec.allowedCallers,
         acceptsAgentCalls: spec.acceptsAgentCalls,
+        acceptsAssignments: spec.acceptsAssignments,
+        skills: spec.skills,
         toolPolicy: spec.toolPolicy ?? template.toolPolicy,
         dailyRunCap: spec.dailyRunCap,
         workspaceLabel: spec.workspacePath ? basename(spec.workspacePath) : null,
@@ -341,6 +478,7 @@ export class Hub implements RunPort {
       this.store.mainThread(room.id).id,
       `${this.store.user(conn.userId)?.displayName} added @${agent.name} (${template.name}).`,
     );
+    return null;
   }
 
   /** Tells the owner's bridge about the agent and where it works. False if the bridge is offline. */
@@ -389,13 +527,17 @@ export class Hub implements RunPort {
     caller: { kind: 'human' | 'agent'; originUserId: string; chainDepth: number; selfId?: string },
   ): void {
     let targets = mentioned;
-    if (thread.kind === 'dm') {
-      if (caller.kind !== 'human') return;
-      // In a DM every message is for the agent.
+    // In a DM, and in an assignment's branch, a person's message goes to the agent there.
+    if (
+      caller.kind === 'human' &&
+      targets.length === 0 &&
+      (thread.kind === 'dm' || thread.delegationId)
+    ) {
       targets = thread.memberAgentIds
         .map((id) => this.store.agent(id))
         .filter((a): a is Agent => a !== null);
     }
+    if (thread.kind === 'dm' && caller.kind !== 'human') return;
     for (const agent of targets) {
       if (agent.id === caller.selfId) continue;
       const refusal = this.runs.request({
@@ -475,28 +617,26 @@ export class Hub implements RunPort {
   }
 
   private onToolCall(conn: BridgeConn, msg: Extract<BridgeToHub, { type: 'tool.call' }>): void {
-    const run = this.store.run(msg.runId);
-    const agent = run ? this.store.agent(run.agentId) : null;
-    const live = run?.status === 'running' || run?.status === 'waiting_approval';
-    if (!run || !agent || agent.ownerId !== conn.userId || !live) {
-      this.sendBridge(conn, {
-        type: 'tool.result',
-        callId: msg.callId,
-        ok: false,
-        result: 'run is not live',
-      });
+    const reply = (ok: boolean, result: unknown) =>
+      this.sendBridge(conn, { type: 'tool.result', callId: msg.callId, ok, result });
+    const found = this.runs.owned(conn.userId, msg.runId);
+    if (!found || !this.runs.isLive(found.run)) {
+      reply(false, 'run is not live');
       return;
     }
     try {
-      const result = runHubTool(this.store, this.templates, run, msg.name, msg.args);
-      this.sendBridge(conn, { type: 'tool.result', callId: msg.callId, ok: true, result });
+      const out = runHubTool(
+        this,
+        this.delegations,
+        found.run,
+        this.runs.allowedTools(found.run.id),
+        msg.name,
+        msg.args,
+        (result) => reply(true, result),
+      );
+      if (out.sync) reply(true, out.result);
     } catch (err) {
-      this.sendBridge(conn, {
-        type: 'tool.result',
-        callId: msg.callId,
-        ok: false,
-        result: (err as Error).message,
-      });
+      reply(false, (err as Error).message);
     }
   }
 
@@ -543,7 +683,58 @@ export class Hub implements RunPort {
     });
   }
 
-  postAgentReply(run: RunRecord, agent: Agent, text: string): void {
+  build(
+    run: RunRecord,
+    agent: Agent,
+    thread: Thread,
+    room: Room,
+    resumeSessionId: string | null,
+  ): BuiltRun {
+    switch (run.purpose) {
+      case 'scribe':
+        return this.scribe.build(run, agent, thread);
+      case 'consult':
+        return this.delegations.build(run, agent, room);
+      case 'report':
+        return reportContext(this, agent, thread);
+      default:
+        return replyContext(this, run, agent, thread, room, resumeSessionId !== null);
+    }
+  }
+
+  finished(run: RunRecord, agent: Agent, outcome: RunOutcome): void {
+    switch (run.purpose) {
+      case 'scribe':
+        this.scribe.finished(run, outcome);
+        return;
+      case 'consult':
+        this.delegations.childFinished(run, outcome);
+        return;
+      case 'report':
+        reportFinished(this, run, outcome);
+        return;
+      default:
+        this.delegations.parentEnded(run);
+        if (outcome.ok) {
+          this.postAgentReply(run, agent, outcome.text.trim() || '_(finished without a message)_');
+        } else if (outcome.stopped) {
+          this.postSystem(run.threadId, `${agent.name} was stopped.`);
+        } else if (run.status === 'expired') {
+          this.postSystem(
+            run.threadId,
+            `${agent.name} was asleep and missed a call. Ask again when it is awake.`,
+          );
+        } else {
+          this.postSystem(run.threadId, `${agent.name} couldn't finish.`, {
+            kind: 'run_error',
+            agentId: agent.id,
+            error: outcome.error,
+          });
+        }
+    }
+  }
+
+  private postAgentReply(run: RunRecord, agent: Agent, text: string): void {
     const thread = this.store.thread(run.threadId);
     const room = thread ? this.store.room(thread.roomId) : null;
     if (!thread || !room) return;
@@ -565,11 +756,12 @@ export class Hub implements RunPort {
       chainDepth: run.chainDepth + 1,
       selfId: agent.id,
     });
+    this.scribe.noteMessage(thread);
   }
 
-  postSystem(threadId: string, text: string, card?: Card): void {
+  postSystem(threadId: string, text: string, card?: Card): Message | null {
     const thread = this.store.thread(threadId);
-    if (!thread) return;
+    if (!thread) return null;
     const message = this.store.addMessage({
       threadId,
       authorKind: 'system',
@@ -578,6 +770,7 @@ export class Hub implements RunPort {
       card: card ?? null,
     });
     this.broadcastThread(thread, { type: 'message.new', message });
+    return message;
   }
 
   approvalChanged(approval: Approval, ownerId: string): void {
@@ -593,11 +786,17 @@ export class Hub implements RunPort {
       const runId = this.runs.activeRunId(agent.id);
       const run = runId ? this.store.run(runId) : null;
       const thread = run ? this.store.thread(run.threadId) : null;
+      // A consultation counts as talking at the table when its asker is in the main thread.
+      const parentThread =
+        thread?.kind === 'task' && thread.parentId ? this.store.thread(thread.parentId) : null;
       return {
         agentId: agent.id,
         state: agentState({
           bridgeOnline: this.bridges.has(agent.ownerId),
-          activeRun: run && thread ? { status: run.status, threadKind: thread.kind } : null,
+          activeRun:
+            run && thread
+              ? { status: run.status, threadKind: parentThread?.kind ?? thread.kind }
+              : null,
         }),
         runId: run?.id ?? null,
         threadId: run?.threadId ?? null,

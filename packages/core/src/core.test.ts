@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { canCall, canSeeThread, effectivePolicy } from './acl';
 import { buildContext, type ContextMessage } from './context';
 import { parseMentions } from './mentions';
+import { buildBrief, parsePlan } from './plan';
 import { agentState } from './presence';
 import { parseTemplate } from './templates';
 
@@ -18,6 +19,8 @@ const agent = (over: Partial<Agent> = {}): Agent => ({
   callRule: 'owner',
   allowedCallers: [],
   acceptsAgentCalls: false,
+  acceptsAssignments: false,
+  skills: '',
   toolPolicy: 'write',
   dailyRunCap: 50,
   workspaceLabel: null,
@@ -31,7 +34,16 @@ const room = (over: Partial<Room> = {}): Room => ({
   id: 'r1',
   name: 'Room',
   ownerId: 'u_owner',
-  settings: { guestPolicy: 'chat', chainLimit: 2, guestRunCap: 20 },
+  settings: {
+    guestPolicy: 'chat',
+    chainLimit: 2,
+    guestRunCap: 20,
+    maxDepth: 2,
+    maxChildrenPerTree: 8,
+    maxConcurrentChildren: 4,
+    treeTokenBudget: 400_000,
+    scribe: 'on',
+  },
   memberIds: ['u_owner', 'u_friend'],
   agentIds: ['a1'],
   createdAt: 0,
@@ -119,6 +131,9 @@ describe('canSeeThread', () => {
     status: 'active',
     memberUserIds: [],
     memberAgentIds: [],
+    briefDocId: null,
+    reportDocId: null,
+    delegationId: null,
     createdAt: 0,
     ...over,
   });
@@ -225,7 +240,85 @@ describe('templates', () => {
     for (const f of files) {
       const parsed = parseTemplate(readFileSync(join(dir, f), 'utf8'));
       expect(parsed.template.id).toBe(f.replace(/\.md$/, ''));
-      expect(parsed.prompt).toContain('{{name}}');
+      if (!parsed.hidden) expect(parsed.prompt).toContain('{{name}}');
     }
+  });
+});
+
+describe('plans', () => {
+  const plan = `# Plan: Launch
+
+## Goal
+Ship it.
+
+## Constraints
+None.
+
+## Approach
+Small steps.
+
+## Tasks
+| id | task | owner | agent | depends on | done when |
+|---|---|---|---|---|---|
+| t1 | Write copy | @atharv | - | - | reviewed |
+| T2 | Build page | @rav | @coder | T1 | deployed |
+
+## Risks
+- Time.
+
+## Open questions
+- Domain?
+`;
+
+  it('reads tasks, owners, agents and dependencies', () => {
+    const r = parsePlan(plan);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.plan.title).toBe('Launch');
+    expect(r.plan.tasks).toEqual([
+      {
+        id: 'T1',
+        title: 'Write copy',
+        owner: 'atharv',
+        agent: null,
+        dependsOn: [],
+        doneWhen: 'reviewed',
+      },
+      {
+        id: 'T2',
+        title: 'Build page',
+        owner: 'rav',
+        agent: 'coder',
+        dependsOn: ['T1'],
+        doneWhen: 'deployed',
+      },
+    ]);
+  });
+
+  it('explains what is missing', () => {
+    const r = parsePlan(
+      '# Plan: X\n\n## Goal\nA\n\n## Tasks\n| id | task | owner |\n|---|---|---|\n| T1 | a | @x |\n| T1 | b | @y |',
+    );
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.errors).toContain('Missing the "## Constraints" section.');
+    expect(r.errors).toContain('Task id T1 is used twice.');
+  });
+
+  it('builds a brief from the plan, tasks and decisions only', () => {
+    const r = parsePlan(plan);
+    if (!r.ok) throw new Error('bad plan');
+    const brief = buildBrief({
+      plan: r.plan,
+      planVersion: 2,
+      assignee: 'Rav',
+      tasks: r.plan.tasks.filter((t) => t.owner === 'rav'),
+      decisions: ['Use SQLite'],
+    });
+    expect(brief).toContain('**T2** Build page (agent: @coder)');
+    expect(brief).toContain('## They depend on');
+    expect(brief).toContain('**T1** Write copy');
+    expect(brief).toContain('- Use SQLite');
+    expect(brief).toContain('From plan v2.');
   });
 });

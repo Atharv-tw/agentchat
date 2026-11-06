@@ -184,6 +184,8 @@ describe('hub + bridge with the fake runtime', () => {
         callRule: 'owner',
         allowedCallers: [],
         acceptsAgentCalls: false,
+        acceptsAssignments: false,
+        skills: '',
         dailyRunCap: 50,
         instructions: '',
       },

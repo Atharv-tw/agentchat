@@ -1,3 +1,4 @@
+import type { RuntimeId } from '@agentchat/protocol';
 import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { openDb } from './db';
@@ -14,6 +15,8 @@ export type ServerOptions = {
   dev: boolean;
   devUsers: { handle: string; displayName: string }[];
   logLevel?: string;
+  /** Force the scribe onto one runtime; tests use `fake`. */
+  scribeRuntime?: RuntimeId | null;
 };
 
 const isLoopback = (req: FastifyRequest) =>
@@ -25,7 +28,7 @@ export async function createServer(
   const store = new Store(openDb(opts.dataDir, opts.migrationsDir, opts.dbFile));
   const templates = new Templates(opts.templatesDir);
   if (opts.dev) seedDev(store, opts.devUsers);
-  const hub = new Hub(store, templates);
+  const hub = new Hub(store, templates, { scribeRuntime: opts.scribeRuntime ?? null });
 
   const app = Fastify({ logger: { level: opts.logLevel ?? 'warn' } });
   await app.register(websocket, { options: { maxPayload: 1 << 20 } });

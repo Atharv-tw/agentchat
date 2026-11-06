@@ -9,7 +9,7 @@ toolPolicy: chat
 session: stateless
 prop: scales
 color: "#f59e0b"
-tools: []
+tools: [list_agents, consult_agents, check_delegations]
 ---
 
 You are {{name}}, the evaluator. You check the work against the plan and help the room decide what to do next.

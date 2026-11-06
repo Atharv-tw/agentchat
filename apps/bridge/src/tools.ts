@@ -68,6 +68,89 @@ export function buildTools(names: string[], deps: ToolDeps): ToolSpec[] {
       shape: { query: z.string().min(1) },
       handler: async (args) => deps.memory.search(String(args.query)),
     },
+    plan_write: {
+      name: 'plan_write',
+      description:
+        'Save the thread plan as its next version. The body must follow the plan template exactly (# Plan: title, then ## Goal, ## Constraints, ## Approach, ## Tasks with a table, ## Risks, ## Open questions). Problems come back as an error to fix.',
+      shape: {
+        body: z.string().describe('The whole plan in Markdown'),
+        change_summary: z.string().describe('One line on what changed'),
+        addressed_comment_ids: z
+          .array(z.string())
+          .optional()
+          .describe('Ids of the comments this version addresses'),
+      },
+      handler: async (args) => text(await deps.callHub('plan_write', args)),
+    },
+    list_agents: {
+      name: 'list_agents',
+      description:
+        'List the agents in this room you may consult or assign, with what they do and whether they are free.',
+      shape: { capability: z.string().optional().describe('Filter, e.g. "research"') },
+      handler: async (args) => text(await deps.callHub('list_agents', args)),
+    },
+    consult_agents: {
+      name: 'consult_agents',
+      description:
+        'Ask one or more agents short questions in parallel and wait for their findings (a few minutes at most). Each child sees only its brief and the shared items, never this chat, so make every brief self-contained and leave out anything private.',
+      shape: {
+        requests: z
+          .array(
+            z.object({
+              agent: z.string().describe('Agent name, e.g. "researcher"'),
+              task: z.string().describe('The question, in one line'),
+              brief: z.string().describe('Everything the agent needs to answer it'),
+              share: z.array(z.enum(['plan', 'decisions', 'open_questions'])).optional(),
+            }),
+          )
+          .min(1),
+      },
+      handler: async (args) => text(await deps.callHub('consult_agents', args)),
+    },
+    assign_agent: {
+      name: 'assign_agent',
+      description:
+        "Propose lasting work for another agent. It runs in a branch once the agent's owner accepts. Returns at once; do not wait for it.",
+      shape: {
+        agent: z.string(),
+        title: z.string(),
+        brief: z.string().describe('Self-contained brief: goal, tasks, what done looks like'),
+        share: z.array(z.enum(['plan', 'decisions', 'open_questions'])).optional(),
+        plan_task_id: z.string().optional(),
+        notify: z.boolean().optional().describe('Wake you up once when it reports back'),
+      },
+      handler: async (args) => text(await deps.callHub('assign_agent', args)),
+    },
+    check_delegations: {
+      name: 'check_delegations',
+      description: 'See the status of consultations and assignments you started.',
+      shape: {},
+      handler: async (args) => text(await deps.callHub('check_delegations', args)),
+    },
+    cancel_delegation: {
+      name: 'cancel_delegation',
+      description: 'Cancel a consultation or assignment you started.',
+      shape: { id: z.string() },
+      handler: async (args) => text(await deps.callHub('cancel_delegation', args)),
+    },
+    report_back: {
+      name: 'report_back',
+      description:
+        'Draft the report for this assignment. Your owner checks and approves it before it goes back to whoever assigned you.',
+      shape: {
+        summary: z.string(),
+        done: z.array(z.string()).optional(),
+        changed: z.array(z.string()).optional().describe('What changed from the brief, and why'),
+        decisions: z.array(z.string()).optional(),
+        blockers: z.array(z.string()).optional(),
+        needs: z.array(z.string()).optional(),
+        links: z.array(z.string()).optional(),
+        task_status: z
+          .array(z.object({ id: z.string(), status: z.enum(['done', 'partial', 'not started']) }))
+          .optional(),
+      },
+      handler: async (args) => text(await deps.callHub('report_back', args)),
+    },
   };
   return names.map((n) => all[n]).filter((t): t is ToolSpec => t !== undefined);
 }

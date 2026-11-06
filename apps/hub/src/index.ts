@@ -7,6 +7,7 @@ const { app } = await createServer({
   templatesDir: config.templatesDir,
   dev: config.dev,
   devUsers: config.devUsers,
+  scribeRuntime: config.scribeRuntime,
 });
 
 await app.listen({ host: config.host, port: config.port });

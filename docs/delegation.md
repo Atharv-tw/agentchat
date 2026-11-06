@@ -5,7 +5,6 @@ Status: design, built alongside milestones M4–M6. Date: 2026-11-06.
 ## Goal
 
 When a person writes `@planner plan ABC`, the planner can:
-
 1. work out which specialists it needs,
 2. find the agents in the room it is allowed to use (any owner's, if their owners allow it),
 3. send them independent questions in parallel (research, architecture, evaluation),
@@ -17,15 +16,15 @@ back.
 
 ## Two kinds of delegation
 
-| | Consultation | Assignment (execution) |
-|---|---|---|
-| What it is | A short question that comes back with findings | A lasting piece of work |
-| Where it runs | A hidden `task` thread under the asker's thread | A branch under the asker's thread |
-| Session | Stateless: one fresh run | Kept and resumed per (agent, branch), with handoff at 70% |
-| Who must agree | Nobody, if the target's settings allow consults | The target agent's owner, every time (Accept / Decline) |
-| Tools in the child | At most `read`, never delegation tools (a leaf) | The child's own policy, with owner approvals; may consult, may not assign |
-| Result | Structured findings returned to the waiting parent run, and a card in the thread | A report card in the parent thread; tasks and ledger updated |
-| Lifetime | Minutes, with a hard deadline | Until reported or cancelled |
+|                    | Consultation                                                                     | Assignment (execution)                                                    |
+| ------------------ | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| What it is         | A short question that comes back with findings                                   | A lasting piece of work                                                   |
+| Where it runs      | A hidden `task` thread under the asker's thread                                  | A branch under the asker's thread                                         |
+| Session            | Stateless: one fresh run                                                         | Kept and resumed per (agent, branch), with handoff at 70%                 |
+| Who must agree     | Nobody, if the target's settings allow consults                                  | The target agent's owner, every time (Accept / Decline)                   |
+| Tools in the child | At most `read`, never delegation tools (a leaf)                                  | The child's own policy, with owner approvals; may consult, may not assign |
+| Result             | Structured findings returned to the waiting parent run, and a card in the thread | A report card in the parent thread; tasks and ledger updated              |
+| Lifetime           | Minutes, with a hard deadline                                                    | Until reported or cancelled                                               |
 
 ## Words
 
@@ -38,7 +37,6 @@ back.
 ### Who may delegate to whom
 
 A delegation from P to C is allowed only if **all** of these hold:
-
 1. P's template has the delegation tools (planner, evaluator), and P's owner left delegation on.
 2. C is an active agent in the same room, and C ≠ P and C is not already in P's chain of ancestors (no A→B→A).
 3. **C's call rule allows H0**, judged exactly as if H0 had mentioned C. A friend can never reach an owner-only agent by asking someone else's agent to call it.
@@ -67,17 +65,17 @@ A delegation from P to C is allowed only if **all** of these hold:
 
 ## Limits (so nothing runs away)
 
-| Limit | Default | Where it is set |
-|---|---|---|
-| Depth below the root run | 2 | room settings |
-| Children per tree | 8 | room settings |
-| Children running at once per parent | 4 | room settings |
-| Token budget per tree (input + output, all runs) | 400k | room settings |
-| Consultation deadline | 5 min each, 8 min for a whole `consult_agents` call | hub |
-| Waiting for an asleep or busy agent | none: asleep fails at once; busy waits at most 2 min to start | hub |
-| Runs per agent per day | `dailyRunCap` (existing) | agent settings |
-| Guest runs per agent per day (origin ≠ owner) | `guestRunCap` (existing) | room settings |
-| Report notifications that wake the parent | at most 1 per assignment, counted in the tree budget | hub |
+| Limit                                            | Default                                                       | Where it is set |
+| ------------------------------------------------ | ------------------------------------------------------------- | --------------- |
+| Depth below the root run                         | 2                                                             | room settings   |
+| Children per tree                                | 8                                                             | room settings   |
+| Children running at once per parent              | 4                                                             | room settings   |
+| Token budget per tree (input + output, all runs) | 400k                                                          | room settings   |
+| Consultation deadline                            | 5 min each, 8 min for a whole `consult_agents` call           | hub             |
+| Waiting for an asleep or busy agent              | none: asleep fails at once; busy waits at most 2 min to start | hub             |
+| Runs per agent per day                           | `dailyRunCap` (existing)                                      | agent settings  |
+| Guest runs per agent per day (origin ≠ owner)    | `guestRunCap` (existing)                                      | room settings   |
+| Report notifications that wake the parent        | at most 1 per assignment, counted in the tree budget          | hub             |
 
 When a limit is hit, the request is refused with a reason the parent can read. The parent goes on
 with what it has.
@@ -135,27 +133,27 @@ with what it has.
 
 ## Failure handling
 
-| Failure | What happens |
-|---|---|
-| Child fails or its bridge drops | That delegation is `failed`. The parent still gets the other results, plus this error. |
-| Child passes its deadline | The child run is aborted, the delegation is `expired`, and the parent gets partial results. |
+| Failure                                                   | What happens                                                                                                                                                |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Child fails or its bridge drops                           | That delegation is `failed`. The parent still gets the other results, plus this error.                                                                      |
+| Child passes its deadline                                 | The child run is aborted, the delegation is `expired`, and the parent gets partial results.                                                                 |
 | Parent stopped, failed, or its bridge drops while waiting | Its running consultations are cancelled (aborted). Accepted assignments carry on, because they are independent work, and they report to the thread instead. |
-| Hub restarts | Running runs and consultations become `failed`. Assignments waiting for acceptance stay waiting, and accepted ones stay accepted and can be resumed. |
-| Same consultation asked twice in one run (model retry) | The idempotency key returns the existing delegation and its result. |
-| Two people accept, or "Start branches" is clicked twice | Compare-and-set on status, plus a unique active key per plan task: only one wins. |
-| Late result after the parent is gone | Stored on the delegation and shown on its card, delivered to nobody. |
-| Owner stops a child | Same as a failure from the parent's side, with reason "stopped by its owner". |
-| Owner presses **Stop all** on a root run | Every live descendant is aborted and every queued one cancelled. |
+| Hub restarts                                              | Running runs and consultations become `failed`. Assignments waiting for acceptance stay waiting, and accepted ones stay accepted and can be resumed.        |
+| Same consultation asked twice in one run (model retry)    | The idempotency key returns the existing delegation and its result.                                                                                         |
+| Two people accept, or "Start branches" is clicked twice   | Compare-and-set on status, plus a unique active key per plan task: only one wins.                                                                           |
+| Late result after the parent is gone                      | Stored on the delegation and shown on its card, delivered to nobody.                                                                                        |
+| Owner stops a child                                       | Same as a failure from the parent's side, with reason "stopped by its owner".                                                                               |
+| Owner presses **Stop all** on a root run                  | Every live descendant is aborted and every queued one cancelled.                                                                                            |
 
 ## Audit
 
 Below, each risk with its mitigation and what is still left.
 
 **Privacy leaks**
-- *Parent pastes private material (its owner's private memory, DM content) into a brief.* Hard rule: no cross-owner delegation from DMs or private branches. Briefs are shown in the parent thread, so the parent's owner sees what left. **Residual:** a model can still copy its own owner's private notes into a brief from a main-thread run. That disclosure is visible, not prevented. Owners who care should leave notes-heavy agents without delegation tools.
-- *Child reads more than intended.* The child has no handle on the parent thread. Its `read_messages` and `search_messages` are scoped to its own `task` thread or branch, and shared items are resolved by the hub against what `O_C` can read.
-- *Discovery leaks private settings.* `list_agents` returns only public fields: name, type, skills line, owner's display name, status, accepts consult/assign, model. Never instructions, workspace or memory.
-- *Child findings leak C's owner's notes.* Findings are posted visibly to a thread `O_C` can read. Same residual as above, in the other direction.
+- _Parent pastes private material (its owner's private memory, DM content) into a brief._ Hard rule: no cross-owner delegation from DMs or private branches. Briefs are shown in the parent thread, so the parent's owner sees what left. **Residual:** a model can still copy its own owner's private notes into a brief from a main-thread run. That disclosure is visible, not prevented. Owners who care should leave notes-heavy agents without delegation tools.
+- _Child reads more than intended._ The child has no handle on the parent thread. Its `read_messages` and `search_messages` are scoped to its own `task` thread or branch, and shared items are resolved by the hub against what `O_C` can read.
+- _Discovery leaks private settings._ `list_agents` returns only public fields: name, type, skills line, owner's display name, status, accepts consult/assign, model. Never instructions, workspace or memory.
+- _Child findings leak C's owner's notes._ Findings are posted visibly to a thread `O_C` can read. Same residual as above, in the other direction.
 
 **Infinite delegation**
 - Depth limit, no ancestors repeated, consultations are leaves, assignments cannot assign, children per tree, token budget per tree, at most one wake-up per assignment. Agent-to-agent @mention chains keep their own `chainLimit`.
@@ -166,10 +164,10 @@ Below, each risk with its mitigation and what is still left.
 
 **Race conditions**
 - The hub is one event loop over SQLite with transactions, and all status changes are compare-and-set.
-- *Waiting parent occupies a bridge slot (deadlock).* Waiting runs release their slot.
-- *Busy child (one run per agent).* Consultations wait at most 2 minutes to start, then expire.
-- *Accept racing Cancel.* Whichever compare-and-set lands first wins; the other gets "already decided".
-- *Report after cancel.* Stored, not delivered.
+- _Waiting parent occupies a bridge slot (deadlock)._ Waiting runs release their slot.
+- _Busy child (one run per agent)._ Consultations wait at most 2 minutes to start, then expire.
+- _Accept racing Cancel._ Whichever compare-and-set lands first wins; the other gets "already decided".
+- _Report after cancel._ Stored, not delivered.
 
 **Uncontrolled usage**
 - Every child run counts against its own agent's daily and guest caps on its owner's plan, plus the tree budget.
@@ -184,11 +182,11 @@ Below, each risk with its mitigation and what is still left.
 
 ## Tools (Agentchat MCP server, scoped per run by the hub)
 
-| Tool | Who gets it | What it does |
-|---|---|---|
-| `list_agents({ capability? })` | delegating templates | Agents this run may delegate to, with public fields and status |
-| `consult_agents({ requests: [{ agent, task, brief, share? }] })` | delegating templates | Parallel consultations; blocks until results or deadline |
-| `assign_agent({ agent, title, brief, share?, planTaskId?, notify? })` | delegating templates, not in consult children | Proposes an assignment; returns at once |
-| `check_delegations({ ids? })` | delegating templates | Status of this tree's delegations |
-| `cancel_delegation({ id })` | the run (or tree) that made it | Cancels a delegation it made |
-| `report_back({ summary, done, changed, decisions, blockers, needs, links })` | assignment children | Drafts the branch report for its owner to approve |
+| Tool                                                                         | Who gets it                                   | What it does                                                   |
+| ---------------------------------------------------------------------------- | --------------------------------------------- | -------------------------------------------------------------- |
+| `list_agents({ capability? })`                                               | delegating templates                          | Agents this run may delegate to, with public fields and status |
+| `consult_agents({ requests: [{ agent, task, brief, share? }] })`             | delegating templates                          | Parallel consultations; blocks until results or deadline       |
+| `assign_agent({ agent, title, brief, share?, planTaskId?, notify? })`        | delegating templates, not in consult children | Proposes an assignment; returns at once                        |
+| `check_delegations({ ids? })`                                                | delegating templates                          | Status of this tree's delegations                              |
+| `cancel_delegation({ id })`                                                  | the run (or tree) that made it                | Cancels a delegation it made                                   |
+| `report_back({ summary, done, changed, decisions, blockers, needs, links })` | assignment children                           | Drafts the branch report for its owner to approve              |

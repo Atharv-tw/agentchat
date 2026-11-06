@@ -5,14 +5,21 @@ import {
   type AgentPresence,
   type Approval,
   CallRule,
+  type Delegation,
+  type Doc,
+  type DocComment,
+  type DocVersion,
   type HumanPresence,
   Id,
+  type LedgerEntry,
   type Message,
   type Room,
   type Run,
+  type RunPurpose,
   RuntimeId,
   RuntimeStatus,
   type SessionMode,
+  type Summary,
   type Template,
   type Thread,
   ToolPolicy,
@@ -32,6 +39,8 @@ export const AgentSpec = z.object({
   callRule: CallRule.default('owner'),
   allowedCallers: z.array(Id).default([]),
   acceptsAgentCalls: z.boolean().default(false),
+  acceptsAssignments: z.boolean().default(false),
+  skills: z.string().max(200).default(''),
   toolPolicy: ToolPolicy.optional(),
   dailyRunCap: z.number().int().min(0).default(50),
   /** Absolute folder on the owner's machine. Passed to the bridge, never stored by the hub. */
@@ -61,6 +70,45 @@ export const ClientToHub = z.discriminatedUnion('type', [
   z.object({ type: z.literal('agent.retire'), agentId: Id, deleteMemory: z.boolean() }),
   z.object({ type: z.literal('dm.open'), roomId: Id, agentId: Id }),
   z.object({ type: z.literal('approval.decide'), approvalId: Id, allow: z.boolean() }),
+  z.object({
+    type: z.literal('ledger.decide'),
+    entryId: Id,
+    action: z.enum(['accept', 'reject', 'done', 'reopen']),
+    title: z.string().min(1).max(300).optional(),
+    body: z.string().max(4000).optional(),
+  }),
+  z.object({ type: z.literal('scribe.run'), threadId: Id }),
+  z.object({ type: z.literal('doc.open'), docId: Id }),
+  z.object({
+    type: z.literal('doc.comment'),
+    docId: Id,
+    version: z.number().int(),
+    anchor: z.string().max(200),
+    body: z.string().min(1).max(4000),
+  }),
+  z.object({
+    type: z.literal('comment.resolve'),
+    commentId: Id,
+    status: z.enum(['open', 'dismissed']),
+  }),
+  z.object({ type: z.literal('plan.accept'), docId: Id, version: z.number().int() }),
+  z.object({ type: z.literal('branches.start'), docId: Id }),
+  z.object({
+    type: z.literal('branch.create'),
+    parentThreadId: Id,
+    title: z.string().min(1).max(120),
+    brief: z.string().max(20000).default(''),
+  }),
+  z.object({ type: z.literal('report.draft'), threadId: Id }),
+  z.object({
+    type: z.literal('report.approve'),
+    threadId: Id,
+    body: z.string().min(1).max(40000),
+    promoteEntryIds: z.array(Id).default([]),
+  }),
+  z.object({ type: z.literal('delegation.decide'), delegationId: Id, accept: z.boolean() }),
+  z.object({ type: z.literal('delegation.cancel'), delegationId: Id }),
+  z.object({ type: z.literal('run.stopTree'), runId: Id }),
 ]);
 export type ClientToHub = z.infer<typeof ClientToHub>;
 
@@ -81,9 +129,21 @@ export type HubToClient =
       humanPresence: HumanPresence[];
       /** Pending approvals for the viewer's own agents only. */
       approvals: Approval[];
+      ledger: LedgerEntry[];
+      summaries: Summary[];
+      docs: Doc[];
+      delegations: Delegation[];
     }
   | { type: 'room.upsert'; room: Room }
   | { type: 'approval.upsert'; approval: Approval }
+  | { type: 'ledger.upsert'; entry: LedgerEntry }
+  | { type: 'summary.upsert'; summary: Summary }
+  | { type: 'doc.upsert'; doc: Doc }
+  | { type: 'doc.detail'; docId: string; versions: DocVersion[]; comments: DocComment[] }
+  | { type: 'doc.version'; version: DocVersion }
+  | { type: 'comment.upsert'; comment: DocComment }
+  | { type: 'delegation.upsert'; delegation: Delegation }
+  | { type: 'report.drafted'; threadId: string; body: string }
   | { type: 'thread.upsert'; thread: Thread }
   | { type: 'message.new'; message: Message }
   | { type: 'message.update'; message: Message }
@@ -155,6 +215,7 @@ export type BridgeToHub = z.infer<typeof BridgeToHub>;
 
 export type RunStart = {
   type: 'run.start';
+  purpose: z.infer<typeof RunPurpose>;
   run: { id: string; agentId: string; threadId: string };
   agent: { id: string; name: string; runtime: z.infer<typeof RuntimeId>; model: string };
   systemPrompt: string;
