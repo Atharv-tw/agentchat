@@ -22,6 +22,8 @@ Then, in this folder:
    ```yaml
    tunnel: <tunnel id>
    credentials-file: /etc/cloudflared/<tunnel id>.json
+   # TCP instead of QUIC: steadier where UDP gets dropped, as on a VM behind NAT.
+   protocol: http2
    ingress:
      - hostname: agentchat.example.com
        service: http://hub:4100
