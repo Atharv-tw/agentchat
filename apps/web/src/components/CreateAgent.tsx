@@ -5,7 +5,7 @@ import { useStore } from '../store';
 
 const MODELS: Record<RuntimeId, string[]> = {
   claude: ['haiku', 'sonnet', 'opus'],
-  codex: ['gpt-5-codex'],
+  codex: ['default'],
   fake: ['fake'],
 };
 

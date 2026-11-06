@@ -32,7 +32,8 @@ export const SCRIBE_JSON_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['type', 'title', 'body', 'sourceSeqs'],
+        // Strict structured outputs (Codex) need every property listed; optional ones allow null.
+        required: ['type', 'title', 'body', 'assignee', 'planSection', 'sourceSeqs'],
         properties: {
           type: { enum: ['decision', 'task', 'fact', 'question', 'risk', 'revision'] },
           title: { type: 'string' },

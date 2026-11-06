@@ -13,11 +13,13 @@ import {
 import { HubConnection, UNKNOWN_BRIDGE } from './connection';
 import { Runner } from './runner';
 import { ClaudeRuntime } from './runtimes/claude';
+import { CodexRuntime } from './runtimes/codex';
 import { FakeRuntime } from './runtimes/fake';
 import type { Runtime } from './runtimes/types';
 
 const runtimes = new Map<RuntimeId, Runtime>([
   ['claude', new ClaudeRuntime()],
+  ['codex', new CodexRuntime()],
   ['fake', new FakeRuntime()],
 ]);
 const agents = new LocalAgents(home);
