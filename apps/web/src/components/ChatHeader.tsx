@@ -6,7 +6,7 @@ import { useDocSlugs } from './DocViewer';
 import { useContextMenu } from './Menu';
 
 /** The bar over a chat: its name and where it came from, and its Tasks, Docs and Memory. */
-export function ChatHeader({ thread, onMenu }: { thread: Thread; onMenu?: () => void }) {
+export function ChatHeader({ thread }: { thread: Thread }) {
   const threads = useStore((s) => s.threads);
   const ledger = useStore((s) => s.ledger);
   const docs = useStore((s) => s.docs);
@@ -33,11 +33,6 @@ export function ChatHeader({ thread, onMenu }: { thread: Thread; onMenu?: () => 
   return (
     <>
       <header className="chathead">
-        {onMenu && (
-          <button type="button" className="icon-btn menu-btn" aria-label="Chats" onClick={onMenu}>
-            ☰
-          </button>
-        )}
         <div className="chattitle">
           <b>{title}</b>
           {parent && (
