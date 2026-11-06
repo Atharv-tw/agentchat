@@ -278,7 +278,7 @@ export const docs = sqliteTable('docs', {
   threadId: text('thread_id')
     .notNull()
     .references(() => threads.id),
-  kind: text('kind', { enum: ['plan', 'brief', 'report'] }).notNull(),
+  kind: text('kind', { enum: ['plan', 'brief', 'report', 'doc'] }).notNull(),
   title: text('title').notNull(),
   currentVersion: integer('current_version').notNull(),
   acceptedVersion: integer('accepted_version'),

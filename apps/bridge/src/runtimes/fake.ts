@@ -232,6 +232,28 @@ export class FakeRuntime implements Runtime {
               .catch((e: Error) => e.message)
           : 'I cannot assign work.';
       }
+      const doc = /!doc\s+(.+)/i.exec(said);
+      if (doc) {
+        const write = tool('doc_write');
+        reply = write
+          ? await write
+              .handler({ title: doc[1]!.trim(), body: `# ${doc[1]!.trim()}\n\nA fake doc.` })
+              .catch((e: Error) => e.message)
+          : 'I cannot write docs.';
+      }
+      if (said.includes('!subchats')) {
+        const propose = tool('propose_subchats');
+        reply = propose
+          ? await propose
+              .handler({
+                options: [
+                  { title: 'Hero section', focus: 'Design the hero section', memory: 'overview' },
+                  { title: 'Signup form', focus: 'Build the signup form', memory: 'specific' },
+                ],
+              })
+              .catch((e: Error) => e.message)
+          : 'I cannot suggest subchats.';
+      }
       if (said.includes('!report')) {
         const report = tool('report_back');
         reply = report

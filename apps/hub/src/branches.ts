@@ -1,14 +1,99 @@
 import {
+  buildSubchatBrief,
   parseJsonAnswer,
   type ReportOutput,
   ReportOutput as ReportSchema,
   renderReport,
 } from '@agentchat/core';
-import type { Room, Thread } from '@agentchat/protocol';
+import type { Room, SubchatMemory, Thread } from '@agentchat/protocol';
 import type { HubApi } from './api';
+import { canReadDoc } from './docs';
 import { entryChanged } from './ledger';
 import type { RunOutcome } from './runs';
 import type { RunRecord } from './store';
+
+const MODE_TEXT = {
+  full: 'its full memory',
+  overview: 'a rough overview',
+  specific: 'an overview plus chosen things',
+};
+
+/**
+ * A person starts a subchat from a chat (right-click → Start a subchat, or a suggestion card).
+ * Its first doc is what it starts out knowing, built from the parent by the chosen memory mode.
+ */
+export function startSubchat(
+  hub: HubApi,
+  input: { room: Room; parent: Thread; ownerId: string; title: string; memory: SubchatMemory },
+): Thread {
+  const { store } = hub;
+  const { parent, memory } = input;
+  const user = (id: string | null) => (id ? store.user(id) : null);
+  const accepted = store.entries(parent.id, ['accepted']);
+  const summary = store
+    .summaries(parent.id)
+    .map((x) => x.body)
+    .filter(Boolean)
+    .join('\n\n');
+  const render = (m: {
+    seq: number;
+    authorKind: string;
+    authorId: string | null;
+    body: string;
+  }) => {
+    let who = 'system';
+    if (m.authorKind === 'human') who = user(m.authorId)?.displayName ?? 'someone';
+    if (m.authorKind === 'agent') who = `@${store.agent(m.authorId ?? '')?.name ?? 'agent'}`;
+    return `[#${m.seq}] ${who}: ${m.body.length > 600 ? `${m.body.slice(0, 600)}…` : m.body}`;
+  };
+  const from = memory.fromMessageId ? store.message(memory.fromMessageId) : null;
+  const docIds =
+    memory.mode === 'full'
+      ? store
+          .docsForRoom(input.room.id)
+          .filter((d) => d.threadId === parent.id && d.kind !== 'brief')
+          .map((d) => d.id)
+      : memory.mode === 'specific'
+        ? memory.docIds
+        : [];
+  const docs = docIds
+    .map((id) => store.doc(id))
+    .filter((d): d is NonNullable<typeof d> => d !== null && canReadDoc(hub, input.ownerId, d))
+    .map((d) => ({ title: d.title, body: store.version(d.id)?.body ?? '' }));
+  const brief = buildSubchatBrief(input.title, memory, {
+    parentTitle: parent.title,
+    summary,
+    decisions: accepted.filter((e) => e.type === 'decision').map((e) => e.title),
+    openTasks: accepted
+      .filter((e) => e.type === 'task')
+      .map((e) => `${e.title}${e.assigneeId ? ` (@${user(e.assigneeId)?.handle})` : ''}`),
+    otherMemory:
+      memory.mode === 'full'
+        ? accepted
+            .filter((e) => e.type === 'fact' || e.type === 'question' || e.type === 'risk')
+            .map((e) => `${e.type}: ${e.title}`)
+        : [],
+    recent:
+      memory.mode === 'full'
+        ? store
+            .messages(parent.id, 30)
+            .filter((m) => m.card === null)
+            .map(render)
+        : [],
+    docs,
+    fromMessage: from && from.threadId === parent.id ? render(from) : null,
+  });
+  return createBranch(hub, {
+    room: input.room,
+    parent,
+    ownerId: input.ownerId,
+    title: input.title,
+    brief,
+    agentIds: [],
+    byUserId: input.ownerId,
+    startNote: `Started from “${parent.title}” with ${MODE_TEXT[memory.mode]}. What it knows is in its first doc; mention an agent to bring it in.`,
+  });
+}
 
 /** Structured drafts waiting for their owner's approval, by branch. */
 const drafts = new Map<string, ReportOutput>();
@@ -27,6 +112,7 @@ export function createBranch(
     delegationId?: string | null;
     extraUserIds?: string[];
     announce?: boolean;
+    startNote?: string;
   },
 ): Thread {
   const { doc } = hub.store.createDoc({
@@ -54,9 +140,15 @@ export function createBranch(
   });
   hub.broadcastThread(thread, { type: 'thread.upsert', thread });
   hub.broadcastThread(thread, { type: 'doc.upsert', doc });
-  hub.postSystem(thread.id, `Branch started. Brief:\n\n${input.brief}`);
+  hub.postSystem(
+    thread.id,
+    input.startNote ??
+      `Subchat of “${input.parent.title}”. What it starts out knowing is in its first doc.`,
+    { kind: 'plan', docId: doc.id, version: 1 },
+  );
   if (input.announce !== false) {
-    hub.postSystem(input.parent.id, `Branch “${input.title}” started.`, {
+    const who = input.byUserId ? hub.store.user(input.byUserId)?.displayName : null;
+    hub.postSystem(input.parent.id, `${who ?? 'Someone'} started a subchat: ${input.title}`, {
       kind: 'branches',
       branchIds: [thread.id],
     });

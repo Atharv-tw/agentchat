@@ -322,3 +322,58 @@ Small steps.
     expect(brief).toContain('From plan v2.');
   });
 });
+
+describe('subchats and docs', () => {
+  it('gives docs unique names to mention', async () => {
+    const { docSlugs, parseDocMentions } = await import('./subchat');
+    const slugs = docSlugs([
+      { id: 'a', title: 'Plan: Landing page', createdAt: 1 },
+      { id: 'b', title: 'Landing page', createdAt: 2 },
+      { id: 'c', title: 'API notes!', createdAt: 3 },
+    ]);
+    expect([...slugs.values()]).toEqual(['landing-page', 'landing-page-2', 'api-notes']);
+    expect(parseDocMentions('see #landing-page and #api-notes, not # heading or `#code`')).toEqual([
+      'landing-page',
+      'api-notes',
+    ]);
+  });
+
+  it('starts a subchat with only the memory asked for', async () => {
+    const { buildSubchatBrief } = await import('./subchat');
+    const src = {
+      parentTitle: 'HQ',
+      summary: 'We are building a landing page.',
+      decisions: ['Use SQLite'],
+      openTasks: ['Write copy (@atharv)'],
+      otherMemory: ['Risk: time'],
+      recent: ['[#4] Rav: hello'],
+      docs: [{ title: 'Landing page', body: '# Plan' }],
+      fromMessage: '[#9] Atharv: do the hero section',
+    };
+    const overview = buildSubchatBrief(
+      'Hero',
+      { mode: 'overview', focus: '', docIds: [], fromMessageId: null },
+      { ...src, docs: [], fromMessage: null },
+    );
+    expect(overview).toContain('We are building a landing page.');
+    expect(overview).toContain('- Use SQLite');
+    expect(overview).not.toContain('Recent conversation');
+    expect(overview).not.toContain('Risk: time');
+    const full = buildSubchatBrief(
+      'Hero',
+      { mode: 'full', focus: '', docIds: [], fromMessageId: null },
+      src,
+    );
+    expect(full).toContain('## Recent conversation\n[#4] Rav: hello');
+    expect(full).toContain('- Risk: time');
+    const specific = buildSubchatBrief(
+      'Hero',
+      { mode: 'specific', focus: 'Only the hero section', docIds: [], fromMessageId: null },
+      { ...src, recent: [], otherMemory: [] },
+    );
+    expect(specific).toContain('## What this subchat is for\nOnly the hero section');
+    expect(specific).toContain('## Started from this message');
+    expect(specific).toContain('## Doc: Landing page');
+    expect(specific).not.toContain('Recent conversation');
+  });
+});

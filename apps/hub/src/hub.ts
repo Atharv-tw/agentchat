@@ -26,7 +26,7 @@ import {
 } from '@agentchat/protocol';
 import type { WebSocket } from 'ws';
 import type { HubApi } from './api';
-import { approveReport, createBranch, reportFinished, requestReport } from './branches';
+import { approveReport, reportFinished, requestReport, startSubchat } from './branches';
 import { type BuiltRun, replyContext, reportContext } from './context';
 import { Delegations } from './delegation';
 import { decideEntry, slashCommand } from './ledger';
@@ -279,6 +279,32 @@ export class Hub implements RunPort, HubApi {
         return decideEntry(this, me, msg, (entry, userId) =>
           revisionToComment(this, entry, userId),
         );
+      case 'ledger.add': {
+        const thread = this.store.thread(msg.threadId);
+        const room = thread ? this.store.room(thread.roomId) : null;
+        if (
+          !thread ||
+          !room ||
+          !canWriteThread(thread, me, room) ||
+          thread.kind === 'dm' ||
+          thread.kind === 'task'
+        ) {
+          return 'You cannot add that here.';
+        }
+        const entry = this.store.addEntry({
+          roomId: room.id,
+          threadId: thread.id,
+          type: msg.type_,
+          title: msg.title,
+          status: 'accepted',
+          assigneeId:
+            msg.assigneeId && room.memberIds.includes(msg.assigneeId) ? msg.assigneeId : null,
+          proposedBy: 'human',
+          decidedBy: me,
+        });
+        this.broadcastThread(thread, { type: 'ledger.upsert', entry });
+        return;
+      }
       case 'scribe.run': {
         const thread = this.store.thread(msg.threadId);
         const room = thread ? this.store.room(thread.roomId) : null;
@@ -330,16 +356,14 @@ export class Hub implements RunPort, HubApi {
           (parent.kind !== 'main' && parent.kind !== 'branch') ||
           !canWriteThread(parent, me, room)
         ) {
-          return 'You cannot start a branch from there.';
+          return 'You cannot start a subchat from there.';
         }
-        const thread = createBranch(this, {
+        const thread = startSubchat(this, {
           room,
           parent,
           ownerId: me,
           title: msg.title,
-          brief: msg.brief || `# Brief: ${msg.title}`,
-          agentIds: [],
-          byUserId: me,
+          memory: msg.memory,
         });
         this.send(conn.ws, { type: 'dm.opened', thread });
         return;
@@ -509,8 +533,9 @@ export class Hub implements RunPort, HubApi {
   private resolveMentions(body: string, thread: Thread, room: Room): Agent[] {
     const names = parseMentions(body);
     if (names.length === 0) return [];
+    // In the main chat and in subchats any room agent can be mentioned; DMs and consultations are closed.
     const candidates =
-      thread.kind === 'main'
+      thread.kind === 'main' || thread.kind === 'branch'
         ? this.store.agentsForRoom(room.id)
         : thread.memberAgentIds
             .map((id) => this.store.agent(id))
@@ -546,6 +571,12 @@ export class Hub implements RunPort, HubApi {
     if (thread.kind === 'dm' && caller.kind !== 'human') return;
     for (const agent of targets) {
       if (agent.id === caller.selfId) continue;
+      if (thread.kind === 'branch' && !thread.memberAgentIds.includes(agent.id)) {
+        // Mentioned into a subchat: it joins, so the subchat's people see it there.
+        this.store.addThreadMember(thread.id, 'agent', agent.id);
+        thread = this.store.thread(thread.id)!;
+        this.broadcastThread(thread, { type: 'thread.upsert', thread });
+      }
       const refusal = this.runs.request({
         agent,
         room,

@@ -5,5 +5,6 @@ export * from './plan';
 export * from './presence';
 export * from './prompts';
 export * from './schemas';
+export * from './subchat';
 export * from './templates';
 export * from './tokens';

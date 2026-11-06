@@ -20,6 +20,7 @@ import type {
   ToolPolicy,
   User,
 } from '@agentchat/protocol';
+import { mentionedDocs } from './docs';
 import type { RunRecord, Store } from './store';
 import type { Templates } from './templates';
 
@@ -39,6 +40,8 @@ export const BASE_TOOLS = [
   'memory_read',
   'memory_write',
   'memory_search',
+  'doc_write',
+  'propose_subchats',
 ];
 /** Tools that let an agent delegate. Never given to consultations. */
 export const DELEGATION_TOOLS = [
@@ -245,6 +248,19 @@ export function replyContext(
       cap: 8_000,
       items: reportItems(ctx, thread),
     });
+  // Docs the message mentions by #name come in whole, as long as this chat may see them.
+  const asked = run.triggerMessageId ? ctx.store.message(run.triggerMessageId) : null;
+  if (asked) {
+    sections.push({
+      name: 'docs',
+      title: 'Docs mentioned in the message',
+      priority: 2,
+      cap: 10_000,
+      items: mentionedDocs(ctx, room, thread, asked.body).map(
+        (d) => `"${d.title}" (doc ${d.id}):\n${ctx.store.version(d.id)?.body ?? ''}`,
+      ),
+    });
+  }
   sections.push({
     name: 'summary',
     title: 'Summary of earlier conversation',

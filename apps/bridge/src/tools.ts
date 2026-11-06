@@ -68,6 +68,40 @@ export function buildTools(names: string[], deps: ToolDeps): ToolSpec[] {
       shape: { query: z.string().min(1) },
       handler: async (args) => deps.memory.search(String(args.query)),
     },
+    doc_write: {
+      name: 'doc_write',
+      description:
+        'Write a doc in this chat (a spec, notes, a summary, a list). People see it in the Docs list and can mention it as #its-name. Pass the name of a doc you wrote here before to save a new version of it.',
+      shape: {
+        title: z.string().describe('Short title; it becomes the #name'),
+        body: z.string().describe('The whole doc, in Markdown'),
+        doc: z
+          .string()
+          .optional()
+          .describe('The #name of an existing doc in this chat, to update it'),
+        change_summary: z.string().optional(),
+      },
+      handler: async (args) => text(await deps.callHub('doc_write', args)),
+    },
+    propose_subchats: {
+      name: 'propose_subchats',
+      description:
+        'Suggest splitting the work into subchats (side chats for one part each). People see the options as buttons and start the ones they want. For each, say what it is for and how much of this chat it should remember: "overview" (summary, decisions, open tasks), "full" (everything), or "specific" (overview plus what the focus names).',
+      shape: {
+        options: z
+          .array(
+            z.object({
+              title: z.string(),
+              focus: z.string().describe('What the subchat is for, in a sentence or two'),
+              memory: z.enum(['overview', 'full', 'specific']),
+            }),
+          )
+          .min(1)
+          .max(5),
+        note: z.string().optional().describe('One line shown above the options'),
+      },
+      handler: async (args) => text(await deps.callHub('propose_subchats', args)),
+    },
     plan_write: {
       name: 'plan_write',
       description:

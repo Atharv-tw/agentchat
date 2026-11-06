@@ -124,6 +124,19 @@ export const Thread = z.object({
 });
 export type Thread = z.infer<typeof Thread>;
 
+/**
+ * What a new subchat starts out knowing from the chat it came from: everything (summary, memory,
+ * recent messages and the chat's docs), a rough overview (summary, decisions, open tasks), or the
+ * overview plus something specific (a focus, chosen docs, the message it started from).
+ */
+export const SubchatMemory = z.object({
+  mode: z.enum(['full', 'overview', 'specific']),
+  focus: z.string().max(2000).default(''),
+  docIds: z.array(Id).default([]),
+  fromMessageId: Id.nullable().default(null),
+});
+export type SubchatMemory = z.infer<typeof SubchatMemory>;
+
 export const Card = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('run_error'), agentId: Id, error: z.string() }),
   /** The scribe's suggestions, each waiting for a person to accept, edit or reject. */
@@ -133,6 +146,17 @@ export const Card = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('plan'), docId: Id, version: z.number().int() }),
   z.object({ kind: z.literal('report'), branchId: Id, docId: Id, version: z.number().int() }),
   z.object({ kind: z.literal('branches'), branchIds: z.array(Id) }),
+  /** Subchats an agent suggests; a person starts one with a click. */
+  z.object({
+    kind: z.literal('subchat_options'),
+    options: z.array(
+      z.object({
+        title: z.string(),
+        focus: z.string(),
+        mode: z.enum(['full', 'overview', 'specific']),
+      }),
+    ),
+  }),
   z.object({ kind: z.literal('delegation'), delegationIds: z.array(Id) }),
 ]);
 export type Card = z.infer<typeof Card>;
@@ -289,7 +313,8 @@ export const Summary = z.object({
 });
 export type Summary = z.infer<typeof Summary>;
 
-export const DocKind = z.enum(['plan', 'brief', 'report']);
+/** `doc` is any document an agent or person writes in a chat; the others have a job. */
+export const DocKind = z.enum(['plan', 'brief', 'report', 'doc']);
 export type DocKind = z.infer<typeof DocKind>;
 
 export const Doc = z.object({

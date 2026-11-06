@@ -2,6 +2,7 @@ import type { Message } from '@agentchat/protocol';
 import type { HubApi } from './api';
 import { reportBack } from './branches';
 import type { Delegations } from './delegation';
+import { docWrite } from './docs';
 import { planWrite } from './plans';
 import type { RunRecord, Store } from './store';
 
@@ -43,6 +44,10 @@ export function runHubTool(
           render(hub.store, hub.store.searchMessages(run.threadId, query, limit)) || 'No matches.',
       };
     }
+    case 'doc_write':
+      return { sync: true, result: docWrite(hub, run, args) };
+    case 'propose_subchats':
+      return { sync: true, result: proposeSubchats(hub, run, args) };
     case 'plan_write':
       return { sync: true, result: planWrite(hub, run, args) };
     case 'list_agents':
@@ -80,4 +85,45 @@ function render(store: Store, msgs: Message[]): string {
       return `[#${m.seq}] ${who}: ${m.body}`;
     })
     .join('\n');
+}
+
+const MODES = new Set(['full', 'overview', 'specific']);
+
+/** `propose_subchats`: the agent suggests ways to split the work; people start them with a click. */
+function proposeSubchats(hub: HubApi, run: RunRecord, args: Record<string, unknown>): string {
+  const thread = hub.store.thread(run.threadId);
+  if (!thread || (thread.kind !== 'main' && thread.kind !== 'branch')) {
+    throw new Error('Subchats can be suggested in the main chat or a subchat.');
+  }
+  const raw = Array.isArray(args.options) ? (args.options as Record<string, unknown>[]) : [];
+  const options = raw
+    .slice(0, 5)
+    .map((o) => ({
+      title: String(o.title ?? '')
+        .trim()
+        .slice(0, 80),
+      focus: String(o.focus ?? '')
+        .trim()
+        .slice(0, 1000),
+      mode: (MODES.has(String(o.memory)) ? String(o.memory) : 'overview') as
+        | 'full'
+        | 'overview'
+        | 'specific',
+    }))
+    .filter((o) => o.title);
+  if (options.length === 0)
+    throw new Error('options must list at least one { title, focus, memory }.');
+  const agent = hub.store.agent(run.agentId);
+  const note = String(args.note ?? '')
+    .trim()
+    .slice(0, 300);
+  hub.postSystem(
+    thread.id,
+    note || `@${agent?.name ?? 'An agent'} suggests splitting this into subchats:`,
+    {
+      kind: 'subchat_options',
+      options,
+    },
+  );
+  return `Suggested ${options.length} subchat${options.length === 1 ? '' : 's'}; people start the ones they want.`;
 }

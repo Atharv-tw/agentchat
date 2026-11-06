@@ -9,7 +9,7 @@ const POLICY_TEXT: Record<ToolPolicy, string> = {
 
 const THREAD_TEXT: Record<ThreadKind, string> = {
   main: 'You are in the main room thread, which everyone in the room reads.',
-  branch: 'You are in a branch: a side session for one part of the work.',
+  branch: 'You are in a subchat: a side chat for one part of the work, started from a bigger chat.',
   dm: 'You are in a private chat with your owner.',
   task: 'You are answering a consultation from another agent, in a thread of its own.',
 };
