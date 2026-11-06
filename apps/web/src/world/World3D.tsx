@@ -105,7 +105,7 @@ function Framing({ recenter }: { recenter: number }) {
   }, [camera, size.width, size.height, left, right]);
 
   useEffect(() => {
-    camera.zoom = Math.max(16, Math.min(60, Math.min(visible / 30, size.height / 20)));
+    camera.zoom = Math.max(12, Math.min(60, Math.min(visible / 38, size.height / 26)));
     camera.position.copy(HOME);
     controls?.target.set(0, 0, 0);
     controls?.update();

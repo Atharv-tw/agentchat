@@ -26,7 +26,12 @@ const browser = await chromium.launch({
   executablePath: chromePath(),
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
 });
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+// SHOT_SIZE=1920x1080 and SHOT_THEME=light|dark pick the window size and the system theme.
+const [width = 1440, height = 900] = (process.env.SHOT_SIZE ?? '').split('x').map(Number);
+const page = await browser.newPage({
+  viewport: { width: width || 1440, height: height || 900 },
+  colorScheme: process.env.SHOT_THEME === 'light' ? 'light' : 'dark',
+});
 page.on('pageerror', (e) => console.error('[page error]', e.message));
 await page.goto(`${process.env.APP_URL ?? 'http://127.0.0.1:5173'}/?as=${as}`);
 await page.waitForTimeout(Number(wait));
