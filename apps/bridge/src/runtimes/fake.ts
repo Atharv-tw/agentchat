@@ -154,8 +154,11 @@ export class FakeRuntime implements Runtime {
     let reply: string;
     let delay = this.delayMs;
     if (req.purpose === 'scribe') reply = fakeScribe(prompt);
-    else if (req.purpose === 'consult') reply = fakeFindings(prompt);
-    else if (req.purpose === 'report') reply = fakeReport(prompt);
+    else if (req.purpose === 'consult') {
+      // A consultation whose brief says !slow takes long enough to hit deadlines and stops.
+      if (prompt.includes('!slow')) await sleep(30_000, signal);
+      reply = fakeFindings(prompt);
+    } else if (req.purpose === 'report') reply = fakeReport(prompt);
     else {
       const said = triggerText(prompt);
       reply = `Got it: "${said.slice(0, 120)}"`;

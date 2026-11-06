@@ -296,6 +296,17 @@ export class Store {
       .run();
   }
 
+  updateRoomSettings(roomId: string, patch: Partial<RoomSettings>): Room {
+    const room = this.room(roomId);
+    if (!room) throw new Error('no such room');
+    this.db
+      .update(t.rooms)
+      .set({ settings: { ...room.settings, ...patch } })
+      .where(eq(t.rooms.id, roomId))
+      .run();
+    return this.room(roomId)!;
+  }
+
   // -- threads -------------------------------------------------------------
 
   thread(id: string): Thread | null {
