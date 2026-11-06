@@ -1,14 +1,72 @@
 /**
- * Browser smoke test against the running app (pnpm dev), as two people at once:
+ * Browser smoke test, as two people at once, on its own throwaway hub, bridge and web app (in a
+ * temporary folder, on ports 4199 and 5199), so it never touches your chats. APP_URL=… points
+ * it at an app that is already running instead.
  * Atharv adds a fake agent and calls it; Friend sees the reply; the world renders without errors.
  * Run: pnpm smoke   (uses the Chromium Playwright keeps in ~/.cache/ms-playwright, or CHROME_PATH)
  */
-import { existsSync, readdirSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { type ChildProcess, spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Page } from 'playwright-core';
 
-const APP = process.env.APP_URL ?? 'http://127.0.0.1:5173';
+const own = !process.env.APP_URL;
+const APP = process.env.APP_URL ?? 'http://127.0.0.1:5199';
+const stack: ChildProcess[] = [];
+const scratch = mkdtempSync(join(tmpdir(), 'agentchat-smoke-'));
+
+function start(cwd: string, args: string[], env: Record<string, string>): void {
+  const child = spawn('pnpm', ['exec', ...args], {
+    cwd,
+    env: { ...process.env, ...env },
+    stdio: 'ignore',
+    detached: true,
+  });
+  stack.push(child);
+}
+
+function stopStack(): void {
+  for (const child of stack) {
+    try {
+      if (child.pid) process.kill(-child.pid);
+    } catch {
+      // Already gone.
+    }
+  }
+  rmSync(scratch, { recursive: true, force: true });
+}
+
+async function waitFor(url: string): Promise<void> {
+  for (let i = 0; i < 120; i++) {
+    try {
+      if ((await fetch(url)).ok) return;
+    } catch {
+      // Not up yet.
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error(`${url} did not come up`);
+}
+
+if (own) {
+  const hub = 'http://127.0.0.1:4199';
+  start('apps/hub', ['tsx', 'src/index.ts'], {
+    AGENTCHAT_HUB_PORT: '4199',
+    AGENTCHAT_HUB_DATA: join(scratch, 'hub'),
+    AGENTCHAT_SEED_ROOM: '1',
+    AGENTCHAT_SCRIBE_RUNTIME: 'fake',
+  });
+  await waitFor(`${hub}/api/dev/users`);
+  start('apps/bridge', ['tsx', 'src/index.ts'], {
+    AGENTCHAT_HUB: hub,
+    AGENTCHAT_HOME: join(scratch, 'bridge'),
+    AGENTCHAT_DEV_USER: 'atharv',
+  });
+  start('apps/web', ['vite', '--port', '5199', '--strictPort'], { AGENTCHAT_HUB: hub });
+  await waitFor(APP);
+}
+process.on('exit', stopStack);
 
 function chromePath(): string {
   if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
@@ -43,7 +101,7 @@ const open = async (as: string, view: '3d' | 'map'): Promise<Page> => {
 const atharv = await open('atharv', '3d');
 const friend = await open('friend', 'map');
 const name = `smoke${Date.now() % 100_000}`;
-const CHAT = 'Smoke test';
+const CHAT = 'HQ';
 
 const railOf = (page: Page) => page.getByRole('navigation', { name: 'Chats' });
 /** Opens the rail the way a person does: the pointer comes in from the world. */
@@ -119,6 +177,7 @@ await atharv.getByRole('button', { name: 'Retire', exact: true }).click();
 await atharv.getByRole('button', { name: 'Retire it' }).click();
 await atharv.screenshot({ path: 'smoke.png' });
 await browser.close();
+stopStack();
 if (errors.length) {
   console.error('Page errors:\n' + errors.join('\n'));
   process.exit(1);

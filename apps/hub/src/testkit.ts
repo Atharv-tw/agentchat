@@ -128,6 +128,7 @@ export async function startHub() {
       { handle: 'friend', displayName: 'Friend' },
     ],
     scribeRuntime: 'fake',
+    seedRoom: true,
   });
   await app.listen({ host: '127.0.0.1', port: 0 });
   const address = app.server.address();
