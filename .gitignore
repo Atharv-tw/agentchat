@@ -9,3 +9,5 @@ coverage/
 .DS_Store
 *.blend1
 smoke.png
+deploy/.env
+deploy/cloudflared/

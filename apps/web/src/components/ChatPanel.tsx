@@ -69,16 +69,17 @@ function PanelBody() {
   const rooms = useStore((s) => s.rooms);
   const room = useStore((s) => s.room);
   const bridge = useStore((s) => s.bridge);
+  const hasAgents = useStore((s) => Object.values(s.myAgents).some((a) => a.retiredAt === null));
 
   if (!me) return <Connecting connected={connected} />;
   if (rooms.length === 0) return <Welcome />;
   if (!room) return <div className="panel-note">Opening your chat…</div>;
   return (
     <>
-      {connected && !bridge.online && (
+      {connected && !bridge.online && hasAgents && (
         <div className="asleep">
-          <b>Your agents are asleep.</b> Start your bridge (<code>pnpm dev</code> starts everything)
-          and they wake up.
+          <b>Your agents are asleep:</b> the laptop they run on isn’t connected. Start it with{' '}
+          <code>pnpm dev</code>, or on a hosted hub use “Connect your laptop” under your name.
         </div>
       )}
       <Chat />

@@ -1,0 +1,26 @@
+# A hosted Agentchat on one machine: the hub, and a Cloudflare tunnel that gives it an HTTPS
+# address without opening any ports. Neither touches anything else running on the machine.
+# See deploy/README.md.
+name: agentchat
+
+services:
+  hub:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - data:/data
+
+  tunnel:
+    image: cloudflare/cloudflared:2026.7.2
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run
+    volumes:
+      - ./cloudflared:/etc/cloudflared:ro
+    depends_on:
+      - hub
+
+volumes:
+  data:
