@@ -146,4 +146,16 @@ describe('subchats, docs and tasks', () => {
     expect(card.card.options.map((o) => o.title)).toEqual(['Hero section', 'Signup form']);
     expect(card.card.options[1]!.mode).toBe('specific');
   });
+
+  it('brings an existing agent into another chat, keeping one agent', async () => {
+    atharv.send({ type: 'room.create', name: 'Second chat' });
+    const second = (await atharv.wait(is('snapshot', (m) => m.room.name === 'Second chat'))).room;
+    expect(second.agentIds).toEqual([]);
+    atharv.send({ type: 'room.addAgent', roomId: second.id, agentId: agents.helper!.id });
+    const updated = await atharv.wait(
+      is('room.upsert', (m) => m.room.id === second.id && m.room.agentIds.length === 1),
+    );
+    expect(updated.room.agentIds).toEqual([agents.helper!.id]);
+    await atharv.newMessage((m) => m.body === 'Atharv brought @helper into this chat.');
+  });
 });

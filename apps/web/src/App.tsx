@@ -8,7 +8,6 @@ import { NewSubchat } from './components/NewSubchat';
 import { RunInspector } from './components/RunInspector';
 import { Sidebar } from './components/Sidebar';
 import { Toasts } from './components/Toasts';
-import { TopBar } from './components/TopBar';
 import { connect, disconnect } from './socket';
 import { personColor, useStore } from './store';
 import { World } from './world/World';
@@ -114,6 +113,8 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
   const inspecting = useStore((s) => s.inspectingRunId);
   const [split, setSplit] = useState(() => Number(remembered(SPLIT_KEY)) || 55);
   const mainRef = useRef<HTMLDivElement>(null);
+  /** On narrow screens the chats list slides in from the left. */
+  const [sideOpen, setSideOpen] = useState(false);
 
   const startDrag = (e: React.PointerEvent) => {
     e.preventDefault();
@@ -135,14 +136,14 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
 
   return (
     <div className="shell">
-      <TopBar onSignOut={onSignOut} />
       <div className="main" ref={mainRef}>
         <section className="left" style={{ width: `${split}%` }}>
           {room ? (
-            <div className="chatcol-wrap">
-              <Sidebar />
+            <div className={`chatcol-wrap ${sideOpen ? 'side-open' : ''}`}>
+              <Sidebar onSignOut={onSignOut} onPick={() => setSideOpen(false)} />
+              {sideOpen && <div className="side-scrim" onClick={() => setSideOpen(false)} />}
               <div className="chatcol">
-                <Chat />
+                <Chat onMenu={() => setSideOpen(true)} />
               </div>
             </div>
           ) : (

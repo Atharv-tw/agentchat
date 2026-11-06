@@ -58,6 +58,8 @@ export const ClientToHub = z.discriminatedUnion('type', [
   z.object({ type: z.literal('room.create'), name: z.string().min(1).max(80) }),
   z.object({ type: z.literal('room.join'), roomId: Id }),
   z.object({ type: z.literal('room.addMember'), roomId: Id, userId: Id }),
+  /** Brings one of your existing agents into another chat; it keeps its private memory. */
+  z.object({ type: z.literal('room.addAgent'), roomId: Id, agentId: Id }),
   z.object({
     type: z.literal('message.send'),
     threadId: Id,
@@ -126,7 +128,15 @@ export type ClientToHub = z.infer<typeof ClientToHub>;
 // ---------------------------------------------------------------------------
 
 export type HubToClient =
-  | { type: 'welcome'; me: User; users: User[]; rooms: Room[]; templates: Template[] }
+  | {
+      type: 'welcome';
+      me: User;
+      users: User[];
+      rooms: Room[];
+      templates: Template[];
+      /** Your agents in every chat, so you can bring them into others. */
+      myAgents: Agent[];
+    }
   | {
       type: 'snapshot';
       room: Room;

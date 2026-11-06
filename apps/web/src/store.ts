@@ -29,6 +29,8 @@ type State = {
   users: Record<string, User>;
   rooms: Room[];
   templates: Template[];
+  /** My agents in every chat. */
+  myAgents: Record<string, Agent>;
   room: Room | null;
   threads: Record<string, Thread>;
   messages: Record<string, Message[]>;
@@ -111,6 +113,7 @@ export const useStore = create<State & Actions>((set, get) => ({
   users: {},
   rooms: [],
   templates: [],
+  myAgents: {},
   room: null,
   threads: {},
   messages: {},
@@ -172,6 +175,7 @@ export const useStore = create<State & Actions>((set, get) => ({
           users: byId(msg.users),
           rooms: msg.rooms,
           templates: msg.templates,
+          myAgents: byId(msg.myAgents),
         });
         return;
       case 'snapshot': {
@@ -265,6 +269,10 @@ export const useStore = create<State & Actions>((set, get) => ({
       case 'agent.upsert':
         set((s) => ({
           agents: { ...s.agents, [msg.agent.id]: msg.agent },
+          myAgents:
+            msg.agent.ownerId === s.me?.id
+              ? { ...s.myAgents, [msg.agent.id]: msg.agent }
+              : s.myAgents,
           selectedAgentId:
             msg.agent.retiredAt !== null && s.selectedAgentId === msg.agent.id
               ? null

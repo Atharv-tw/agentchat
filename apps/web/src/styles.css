@@ -1626,3 +1626,192 @@ button {
     display: none;
   }
 }
+
+/* ---- no top bar: brand, chat list and you live in the sidebar ------------- */
+
+.shell {
+  grid-template-rows: 1fr;
+}
+.sidebar .brand {
+  padding: 10px 8px 2px;
+  font-size: 15px;
+}
+.side-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.sidebar {
+  overflow: hidden;
+}
+.newchat input {
+  width: 100%;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  padding: 6px 9px;
+  background: var(--panel);
+  outline: none;
+  margin: 2px 0 4px;
+}
+.side-foot {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+  flex: none;
+}
+.side-foot .me {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  background: none;
+  text-align: left;
+  padding: 6px;
+  border-radius: 8px;
+}
+.side-foot .me:hover {
+  background: var(--panel-3);
+}
+.side-foot .who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.side-foot .who .hint {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.led {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--danger);
+  vertical-align: middle;
+}
+.led.on {
+  background: var(--ok);
+}
+
+/* ---- members in the thread header --------------------------------------- */
+
+.members-row {
+  display: flex;
+  align-items: center;
+  padding-left: 6px;
+}
+.avatar.sm {
+  width: 24px;
+  height: 24px;
+  font-size: 11px;
+  margin-left: -5px;
+  border: 2px solid var(--panel);
+}
+.avatar.sm.bot {
+  border-radius: 7px;
+  cursor: pointer;
+  padding: 0;
+  color: #fff;
+  font-weight: 700;
+}
+.avatar.sm.add {
+  background: var(--panel-3);
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0;
+  font-size: 15px;
+}
+.avatar.sm.add:hover {
+  color: var(--text);
+}
+.avatar .dot.busy {
+  background: var(--accent);
+}
+
+/* ---- typing bar ------------------------------------------------------------ */
+
+.typebar {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel-2);
+  padding: 6px;
+}
+.typebar:focus-within {
+  border-color: var(--accent);
+  background: var(--panel);
+}
+.composer .typebar textarea {
+  border: none;
+  background: transparent;
+  padding: 6px 4px;
+  min-height: 32px;
+}
+.composer .typebar textarea:focus {
+  background: transparent;
+}
+.typebar .plus,
+.typebar .sendbtn {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 18px;
+  line-height: 1;
+  color: var(--muted);
+}
+.typebar .plus:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+.typebar .sendbtn {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-size: 15px;
+}
+.typebar .sendbtn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* ---- narrow screens: the chats list slides in ----------------------------- */
+
+.menu-btn {
+  display: none;
+}
+@media (max-width: 860px) {
+  .menu-btn {
+    display: inline-block;
+    font-size: 18px;
+  }
+  .chatcol-wrap {
+    position: relative;
+  }
+  .chatcol-wrap .sidebar {
+    display: flex;
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: min(280px, 85vw);
+    z-index: 10;
+    transform: translateX(-102%);
+    transition: transform 0.2s ease;
+    box-shadow: var(--shadow);
+  }
+  .chatcol-wrap.side-open .sidebar {
+    transform: none;
+  }
+  .side-scrim {
+    position: absolute;
+    inset: 0;
+    background: rgb(0 0 0 / 0.3);
+    z-index: 9;
+  }
+}

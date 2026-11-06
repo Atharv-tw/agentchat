@@ -43,7 +43,8 @@ const friend = await open('friend');
 const name = `smoke${Date.now() % 100_000}`;
 
 // Add a fake agent anyone may call, through the real form.
-await atharv.getByRole('button', { name: '+ New agent' }).click();
+await atharv.getByRole('button', { name: /More: add an agent/ }).click();
+await atharv.getByRole('menuitem', { name: 'Add an agent to this chat' }).click();
 await atharv.getByRole('button', { name: /Helper/ }).click();
 await atharv.getByPlaceholder('planner').fill(name);
 await atharv.getByRole('combobox').filter({ hasText: 'Claude' }).selectOption('fake');

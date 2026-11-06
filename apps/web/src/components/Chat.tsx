@@ -12,7 +12,7 @@ import { useContextMenu } from './Menu';
 const EMPTY: Message[] = [];
 const GROUP_MS = 5 * 60_000;
 
-export function Chat() {
+export function Chat({ onMenu }: { onMenu?: () => void }) {
   const room = useStore((s) => s.room)!;
   const threads = useStore((s) => s.threads);
   const activeId = useStore((s) => s.activeThreadId);
@@ -30,7 +30,7 @@ export function Chat() {
   if (!active || !me) return null;
   return (
     <>
-      <ChatHeader thread={active} />
+      <ChatHeader thread={active} onMenu={onMenu} />
       <Approvals />
       <ThreadView key={active.id} thread={active} />
     </>
@@ -157,12 +157,12 @@ function EmptyThread({ thread }: { thread: Thread }) {
   return (
     <div className="empty">
       <h3>Talk, then call an agent</h3>
-      Chat with the room, and mention an agent like <span className="mention">@planner</span> when
-      you want it to step in.
+      Chat here, and mention an agent like <span className="mention">@planner</span> when you want
+      it to step in. The <b>+</b> in the typing bar adds agents and starts subchats.
       {!hasAgents && (
         <p>
           <button type="button" className="btn primary" onClick={() => setCreating(true)}>
-            Create your first agent
+            Add an agent
           </button>
         </p>
       )}
@@ -431,6 +431,68 @@ function Composer({ thread }: { thread: Thread }) {
   /** Escape hides the suggestions until the text changes. */
   const [dismissed, setDismissed] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
+  const me = useStore((s) => s.me);
+  const setCreating = useStore((s) => s.setCreatingAgent);
+  const draftSubchat = useStore((s) => s.draftSubchat);
+  const setDrawer = useStore((s) => s.setDrawer);
+  const menu = useContextMenu();
+
+  /** Puts @ or # at the cursor so the suggestions open. */
+  const insert = (sigil: '@' | '#') => {
+    const at = area.current?.selectionStart ?? text.length;
+    const pad = at > 0 && !/\s/.test(text[at - 1] ?? '') ? ' ' : '';
+    const next = `${text.slice(0, at)}${pad}${sigil}${text.slice(at)}`;
+    const pos = at + pad.length + 1;
+    setText(next);
+    setCursor(pos);
+    setDismissed(false);
+    requestAnimationFrame(() => {
+      area.current?.focus();
+      area.current?.setSelectionRange(pos, pos);
+    });
+  };
+
+  /** The + in the typing bar: everything you can do in this chat besides typing. */
+  const plusItems = () => {
+    const room = useStore.getState().room;
+    const mine = (room?.agentIds ?? [])
+      .map((id) => agents[id])
+      .filter((a): a is Agent => Boolean(a) && a!.ownerId === me?.id && a!.retiredAt === null);
+    const items = [
+      { label: 'Add an agent to this chat', run: () => setCreating(true) },
+      ...(thread.kind !== 'dm' ? [{ label: 'Call an agent  @', run: () => insert('@') }] : []),
+      { label: 'Mention a doc  #', run: () => insert('#') },
+    ];
+    if (thread.kind === 'main' || thread.kind === 'branch') {
+      items.push({ label: 'Start a subchat', run: () => draftSubchat({ parentId: thread.id }) });
+      items.push({ label: 'Add a task', run: () => setDrawer('tasks') });
+    }
+    if (thread.kind === 'branch' && thread.ownerId === me?.id) {
+      items.push({
+        label: 'Send a summary back',
+        run: () => send({ type: 'report.draft', threadId: thread.id }),
+      });
+    }
+    if (room && thread.kind === 'main') {
+      const elsewhere = Object.values(useStore.getState().myAgents).filter(
+        (a) => a.retiredAt === null && !room.agentIds.includes(a.id),
+      );
+      for (const a of elsewhere.slice(0, 5)) {
+        items.push({
+          label: `Bring @${a.name} into this chat`,
+          run: () => send({ type: 'room.addAgent', roomId: room.id, agentId: a.id }),
+        });
+      }
+    }
+    for (const a of mine.slice(0, 5)) {
+      if (thread.kind === 'dm' && thread.memberAgentIds.includes(a.id)) continue;
+      items.push({
+        label: `Talk privately with @${a.name}`,
+        run: () => room && send({ type: 'dm.open', roomId: room.id, agentId: a.id }),
+      });
+    }
+    return items;
+  };
 
   const slugs = useDocSlugs();
   const docs = useStore((s) => s.docs);
@@ -555,19 +617,51 @@ function Composer({ thread }: { thread: Thread }) {
           ))}
         </div>
       )}
-      <textarea
-        ref={area}
-        rows={1}
-        value={text}
-        placeholder={placeholder}
-        onChange={(e) => {
-          setText(e.target.value);
-          setDismissed(false);
-          setCursor(e.target.selectionStart);
-        }}
-        onSelect={(e) => setCursor(e.currentTarget.selectionStart)}
-        onKeyDown={onKey}
-      />
+      <div className="typebar">
+        <button
+          type="button"
+          className="plus"
+          aria-label="More: add an agent, start a subchat, mention a doc"
+          title="Add an agent, start a subchat, mention a doc…"
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            const items = plusItems();
+            menu(
+              {
+                preventDefault() {},
+                stopPropagation: () => e.stopPropagation(),
+                clientX: r.left,
+                clientY: r.top - 40 * items.length - 12,
+              },
+              items,
+            );
+          }}
+        >
+          +
+        </button>
+        <textarea
+          ref={area}
+          rows={1}
+          value={text}
+          placeholder={placeholder}
+          onChange={(e) => {
+            setText(e.target.value);
+            setDismissed(false);
+            setCursor(e.target.selectionStart);
+          }}
+          onSelect={(e) => setCursor(e.currentTarget.selectionStart)}
+          onKeyDown={onKey}
+        />
+        <button
+          type="button"
+          className="sendbtn"
+          aria-label="Send"
+          disabled={!text.trim()}
+          onClick={submit}
+        >
+          ↵
+        </button>
+      </div>
     </div>
   );
 }

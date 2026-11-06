@@ -1,75 +1,140 @@
-import type { Thread } from '@agentchat/protocol';
+import type { Room, Thread } from '@agentchat/protocol';
 import { useMemo, useState } from 'react';
-import { send } from '../socket';
-import { type MenuItem, useStore } from '../store';
+import { joinRoom, send } from '../socket';
+import { type MenuItem, personColor, useStore } from '../store';
 import { useContextMenu } from './Menu';
 
-/** The chats in this room: the main chat with its subchats nested under it, then private chats. */
-export function Sidebar() {
-  const room = useStore((s) => s.room)!;
+/**
+ * Every chat you are in. The open one shows its subchats nested under it and its private chats
+ * with agents; the + starts a new chat. Your name and your bridge sit at the bottom.
+ */
+export function Sidebar({ onSignOut, onPick }: { onSignOut: () => void; onPick?: () => void }) {
+  const rooms = useStore((s) => s.rooms);
+  const room = useStore((s) => s.room);
   const threads = useStore((s) => s.threads);
   const agents = useStore((s) => s.agents);
-  const draftSubchat = useStore((s) => s.draftSubchat);
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState('');
 
-  const { roots, children, dms } = useMemo(() => {
-    const all = Object.values(threads).filter((t) => t.roomId === room.id);
+  const { children, dms, main } = useMemo(() => {
+    const all = Object.values(threads).filter((t) => t.roomId === room?.id);
     const children = new Map<string, Thread[]>();
     for (const t of all.filter((t) => t.kind === 'branch' && t.parentId)) {
       children.set(t.parentId!, [...(children.get(t.parentId!) ?? []), t]);
     }
     for (const list of children.values()) list.sort((a, b) => b.createdAt - a.createdAt);
     return {
-      roots: all.filter((t) => t.kind === 'main'),
       children,
+      main: all.find((t) => t.kind === 'main'),
       dms: all.filter((t) => t.kind === 'dm').sort((a, b) => a.createdAt - b.createdAt),
     };
-  }, [threads, room.id]);
+  }, [threads, room?.id]);
+
+  const create = () => {
+    if (name.trim()) send({ type: 'room.create', name: name.trim() });
+    setName('');
+    setNaming(false);
+    onPick?.();
+  };
 
   return (
     <nav className="sidebar" aria-label="Chats">
+      <div className="brand">
+        <img src="/favicon.svg" alt="" />
+        <span>Agentchat</span>
+      </div>
       <div className="side-head">
         <span>Chats</span>
-        {roots[0] && (
-          <button
-            type="button"
-            className="icon-btn"
-            title="Start a subchat"
-            onClick={() => draftSubchat({ parentId: roots[0]!.id })}
-          >
-            +
-          </button>
+        <button type="button" className="icon-btn" title="New chat" onClick={() => setNaming(true)}>
+          +
+        </button>
+      </div>
+      {naming && (
+        <form
+          className="newchat"
+          onSubmit={(e) => {
+            e.preventDefault();
+            create();
+          }}
+        >
+          <input
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onBlur={() => (name.trim() ? create() : setNaming(false))}
+            onKeyDown={(e) => e.key === 'Escape' && setNaming(false)}
+            placeholder="Name the chat"
+          />
+        </form>
+      )}
+      <div className="side-list">
+        {rooms.map((r) =>
+          r.id === room?.id && main ? (
+            <ChatNode
+              key={r.id}
+              thread={main}
+              label={r.name}
+              childrenOf={children}
+              depth={0}
+              onPick={onPick}
+            />
+          ) : (
+            <OtherChat key={r.id} room={r} onPick={onPick} />
+          ),
+        )}
+        {dms.length > 0 && (
+          <>
+            <div className="side-head">
+              <span>Private, in {room?.name}</span>
+            </div>
+            {dms.map((t) => (
+              <ChatRow
+                key={t.id}
+                thread={t}
+                label={agents[t.memberAgentIds[0] ?? '']?.name ?? t.title}
+                depth={0}
+                onPick={onPick}
+              />
+            ))}
+          </>
         )}
       </div>
-      {roots.map((t) => (
-        <ChatNode key={t.id} thread={t} childrenOf={children} depth={0} />
-      ))}
-      {dms.length > 0 && (
-        <>
-          <div className="side-head">
-            <span>Private</span>
-          </div>
-          {dms.map((t) => (
-            <ChatRow
-              key={t.id}
-              thread={t}
-              label={agents[t.memberAgentIds[0] ?? '']?.name ?? t.title}
-              depth={0}
-            />
-          ))}
-        </>
-      )}
+      <SideFooter onSignOut={onSignOut} />
     </nav>
+  );
+}
+
+/** A chat you are in but not looking at: one click opens it. */
+function OtherChat({ room, onPick }: { room: Room; onPick?: () => void }) {
+  const open = () => {
+    joinRoom(room.id);
+    onPick?.();
+  };
+  return (
+    <div
+      className="chatrow kind-main"
+      role="button"
+      tabIndex={0}
+      onClick={open}
+      onKeyDown={(e) => e.key === 'Enter' && open()}
+    >
+      <span className="chatname"># {room.name}</span>
+    </div>
   );
 }
 
 function ChatNode({
   thread,
+  label,
   childrenOf,
   depth,
+  onPick,
 }: {
   thread: Thread;
+  label: string;
   childrenOf: Map<string, Thread[]>;
   depth: number;
+  onPick?: () => void;
 }) {
   const kids = childrenOf.get(thread.id) ?? [];
   const [open, setOpen] = useState(true);
@@ -77,16 +142,24 @@ function ChatNode({
     <div className="node">
       <ChatRow
         thread={thread}
-        label={thread.kind === 'main' ? thread.title : thread.title}
+        label={label}
         depth={depth}
         count={kids.length}
         open={open}
         onToggle={kids.length ? () => setOpen((o) => !o) : undefined}
+        onPick={onPick}
       />
       {open && kids.length > 0 && (
         <div className="kids">
           {kids.map((k) => (
-            <ChatNode key={k.id} thread={k} childrenOf={childrenOf} depth={depth + 1} />
+            <ChatNode
+              key={k.id}
+              thread={k}
+              label={k.title}
+              childrenOf={childrenOf}
+              depth={depth + 1}
+              onPick={onPick}
+            />
           ))}
         </div>
       )}
@@ -101,6 +174,7 @@ function ChatRow({
   count = 0,
   open,
   onToggle,
+  onPick,
 }: {
   thread: Thread;
   label: string;
@@ -108,6 +182,7 @@ function ChatRow({
   count?: number;
   open?: boolean;
   onToggle?: () => void;
+  onPick?: () => void;
 }) {
   const active = useStore((s) => s.activeThreadId === thread.id);
   const me = useStore((s) => s.me);
@@ -117,6 +192,10 @@ function ChatRow({
   const draftSubchat = useStore((s) => s.draftSubchat);
   const openDoc = useStore((s) => s.openDoc);
   const menu = useContextMenu();
+  const pick = () => {
+    setActive(thread.id);
+    onPick?.();
+  };
 
   const agentHere =
     thread.kind === 'branch'
@@ -127,7 +206,7 @@ function ChatRow({
       agents[delegations[thread.delegationId]!.childAgentId]?.ownerId === me?.id
     : false;
 
-  const items: MenuItem[] = [{ label: 'Open', run: () => setActive(thread.id) }];
+  const items: MenuItem[] = [{ label: 'Open', run: pick }];
   if (thread.kind === 'main' || thread.kind === 'branch') {
     items.push({ label: 'Start a subchat', run: () => draftSubchat({ parentId: thread.id }) });
   }
@@ -145,12 +224,12 @@ function ChatRow({
     <div
       className={`chatrow ${active ? 'on' : ''} kind-${thread.kind}`}
       style={{ paddingLeft: 10 + depth * 4 }}
-      onClick={() => setActive(thread.id)}
+      onClick={pick}
       onContextMenu={(e) => menu(e, items)}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') setActive(thread.id);
+        if (e.key === 'Enter') pick();
         if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
           menu(
@@ -207,6 +286,43 @@ function ChatRow({
         }}
       >
         ⋯
+      </button>
+    </div>
+  );
+}
+
+/** You, and whether your bridge (which runs your agents) is online. */
+function SideFooter({ onSignOut }: { onSignOut: () => void }) {
+  const me = useStore((s) => s.me);
+  const bridge = useStore((s) => s.bridge);
+  const connected = useStore((s) => s.connected);
+  const menu = useContextMenu();
+  if (!me) return null;
+  const claude = bridge.runtimes.find((r) => r.id === 'claude');
+  const status = !connected
+    ? 'Reconnecting…'
+    : !bridge.online
+      ? 'Your agents are asleep: bridge offline'
+      : claude?.ok
+        ? `Agents ready · ${claude.detail}`
+        : 'Agents ready';
+  return (
+    <div className="side-foot">
+      <button
+        type="button"
+        className="me"
+        onClick={(e) => menu(e, [{ label: 'Switch user', run: onSignOut }])}
+        title={bridge.runtimes.map((r) => `${r.id}: ${r.detail}`).join('\n') || undefined}
+      >
+        <span className="avatar" style={{ background: personColor(me.handle) }}>
+          {me.displayName.slice(0, 1).toUpperCase()}
+        </span>
+        <span className="who">
+          <b>{me.displayName}</b>
+          <span className="hint small">
+            <span className={`led ${connected && bridge.online ? 'on' : ''}`} /> {status}
+          </span>
+        </span>
       </button>
     </div>
   );

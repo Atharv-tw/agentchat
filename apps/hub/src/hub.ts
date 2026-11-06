@@ -139,6 +139,7 @@ export class Hub implements RunPort, HubApi {
       users: this.store.users(),
       rooms: this.store.roomsFor(user.id),
       templates: this.templates.listed(),
+      myAgents: this.store.agentsForOwner(user.id).filter((a) => !this.store.isSystemAgent(a.id)),
     });
     const bridge = this.bridges.get(user.id);
     this.send(ws, {
@@ -192,6 +193,31 @@ export class Hub implements RunPort, HubApi {
         this.postSystem(
           this.store.mainThread(room.id).id,
           `${this.store.user(msg.userId)?.displayName} joined the room.`,
+        );
+        return;
+      }
+      case 'room.addAgent': {
+        const room = this.store.room(msg.roomId);
+        const agent = this.store.agent(msg.agentId);
+        if (!room?.memberIds.includes(me)) return 'You are not in that chat.';
+        if (
+          !agent ||
+          agent.retiredAt !== null ||
+          !canControlAgent(agent, me) ||
+          this.store.isSystemAgent(agent.id)
+        ) {
+          return 'You can only bring your own agents.';
+        }
+        if (room.agentIds.includes(agent.id)) return null;
+        const taken =
+          this.store.agentsForRoom(room.id).some((a) => a.name === agent.name) ||
+          room.memberIds.some((id) => this.store.user(id)?.handle === agent.name);
+        if (taken) return `Another @${agent.name} is already in this chat.`;
+        this.store.addAgentToRoom(room.id, agent.id);
+        this.agentChanged(agent);
+        this.postSystem(
+          this.store.mainThread(room.id).id,
+          `${this.store.user(me)?.displayName} brought @${agent.name} into this chat.`,
         );
         return;
       }

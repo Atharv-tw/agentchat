@@ -537,6 +537,14 @@ export class Store {
       .map((r) => toAgent(r.agents));
   }
 
+  addAgentToRoom(roomId: string, agentId: string): void {
+    this.db
+      .insert(t.roomAgents)
+      .values({ roomId, agentId, addedAt: Date.now() })
+      .onConflictDoNothing()
+      .run();
+  }
+
   roomIdsForAgent(agentId: string): string[] {
     return this.db
       .select({ id: t.roomAgents.roomId })

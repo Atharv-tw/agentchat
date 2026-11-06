@@ -1,11 +1,12 @@
 import type { LedgerEntry, Thread } from '@agentchat/protocol';
 import { useState } from 'react';
 import { send } from '../socket';
-import { type Drawer, useStore } from '../store';
+import { type Drawer, personColor, useStore } from '../store';
 import { useDocSlugs } from './DocViewer';
+import { useContextMenu } from './Menu';
 
 /** The bar over a chat: its name and where it came from, and its Tasks, Docs and Memory. */
-export function ChatHeader({ thread }: { thread: Thread }) {
+export function ChatHeader({ thread, onMenu }: { thread: Thread; onMenu?: () => void }) {
   const threads = useStore((s) => s.threads);
   const ledger = useStore((s) => s.ledger);
   const docs = useStore((s) => s.docs);
@@ -13,7 +14,6 @@ export function ChatHeader({ thread }: { thread: Thread }) {
   const drawer = useStore((s) => s.drawer);
   const setDrawer = useStore((s) => s.setDrawer);
   const setActive = useStore((s) => s.setActiveThread);
-  const draftSubchat = useStore((s) => s.draftSubchat);
   const parent = thread.parentId ? threads[thread.parentId] : undefined;
   const entries = Object.values(ledger).filter((e) => e.threadId === thread.id);
   const ongoing = entries.filter((e) => e.type === 'task' && e.status === 'accepted').length;
@@ -33,6 +33,11 @@ export function ChatHeader({ thread }: { thread: Thread }) {
   return (
     <>
       <header className="chathead">
+        {onMenu && (
+          <button type="button" className="icon-btn menu-btn" aria-label="Chats" onClick={onMenu}>
+            ☰
+          </button>
+        )}
         <div className="chattitle">
           <b>{title}</b>
           {parent && (
@@ -43,6 +48,7 @@ export function ChatHeader({ thread }: { thread: Thread }) {
           {thread.kind === 'dm' && <span className="hint">private</span>}
           {thread.kind === 'task' && <span className="hint">an agent consulting another</span>}
         </div>
+        <Members thread={thread} />
         <div className="chattools">
           {hasMemory && (
             <button
@@ -67,16 +73,6 @@ export function ChatHeader({ thread }: { thread: Thread }) {
               onClick={() => toggle('memory')}
             >
               Memory{suggestions ? <span className="count">{suggestions}</span> : null}
-            </button>
-          )}
-          {hasMemory && (
-            <button
-              type="button"
-              className="pill"
-              title="Start a subchat"
-              onClick={() => draftSubchat({ parentId: thread.id })}
-            >
-              + Subchat
             </button>
           )}
         </div>
@@ -301,6 +297,87 @@ function MemoryDrawer({ thread }: { thread: Thread }) {
           <code>/risk</code>
         </span>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Who is in this chat, as a row of faces: people (with an online dot) and agents (with where
+ * they are). Click an agent for its card; the room owner can add people.
+ */
+function Members({ thread }: { thread: Thread }) {
+  const room = useStore((s) => s.room)!;
+  const users = useStore((s) => s.users);
+  const agents = useStore((s) => s.agents);
+  const templates = useStore((s) => s.templates);
+  const humans = useStore((s) => s.humanPresence);
+  const presence = useStore((s) => s.agentPresence);
+  const me = useStore((s) => s.me);
+  const select = useStore((s) => s.selectAgent);
+  const menu = useContextMenu();
+
+  // The main chat is everyone in the room; a subchat, DM or consultation is its own members.
+  const people = thread.kind === 'main' ? room.memberIds : thread.memberUserIds;
+  const bots = (thread.kind === 'main' ? room.agentIds : thread.memberAgentIds).filter(
+    (id) => agents[id] && agents[id]!.retiredAt === null,
+  );
+  const outside = Object.values(users).filter((u) => !room.memberIds.includes(u.id));
+  const canInvite = thread.kind === 'main' && room.ownerId === me?.id && outside.length > 0;
+
+  return (
+    <div className="members-row" aria-label="Who is in this chat">
+      {people.map((id) => {
+        const u = users[id];
+        if (!u) return null;
+        const online = humans[id]?.online;
+        return (
+          <span
+            key={id}
+            className="avatar sm"
+            style={{ background: personColor(u.handle) }}
+            title={`${u.displayName}${online ? ', here now' : ', away'}`}
+          >
+            {u.displayName.slice(0, 1).toUpperCase()}
+            <span className={`dot ${online ? 'on' : ''}`} />
+          </span>
+        );
+      })}
+      {bots.map((id) => {
+        const a = agents[id]!;
+        const t = templates.find((x) => x.id === a.template);
+        const state = presence[id]?.state ?? 'asleep';
+        return (
+          <button
+            key={id}
+            type="button"
+            className="avatar sm bot"
+            style={{ background: t?.color ?? '#888' }}
+            title={`@${a.name} (${t?.name ?? a.template}): ${state}`}
+            onClick={() => select(id)}
+          >
+            {a.name.slice(0, 1).toUpperCase()}
+            <span className={`dot ${state === 'asleep' ? '' : state === 'idle' ? 'on' : 'busy'}`} />
+          </button>
+        );
+      })}
+      {canInvite && (
+        <button
+          type="button"
+          className="avatar sm add"
+          title="Add someone to this chat"
+          onClick={(e) =>
+            menu(
+              e,
+              outside.map((u) => ({
+                label: `Add ${u.displayName}`,
+                run: () => send({ type: 'room.addMember', roomId: room.id, userId: u.id }),
+              })),
+            )
+          }
+        >
+          +
+        </button>
+      )}
     </div>
   );
 }

@@ -8,6 +8,15 @@ let joinedRoomId: string | null = null;
 /** True once the room is joined on this connection; actions wait until then. */
 let inRoom = false;
 const queue: string[] = [];
+const ROOM_KEY = 'agentchat.room';
+
+function lastRoom(): string | null {
+  try {
+    return localStorage.getItem(ROOM_KEY);
+  } catch {
+    return null;
+  }
+}
 
 /** Connects as a dev user. Reconnects on its own and rejoins the room it was in. */
 export function connect(asHandle: string): void {
@@ -32,11 +41,19 @@ function open(): void {
     const state = useStore.getState();
     state.apply(msg);
     if (msg.type === 'welcome') {
-      const target = msg.rooms.find((r) => r.id === joinedRoomId) ?? msg.rooms[0];
+      const want = joinedRoomId ?? lastRoom();
+      const target = msg.rooms.find((r) => r.id === want) ?? msg.rooms[0];
       if (target) joinRoom(target.id);
       else flush();
     }
     if (msg.type === 'snapshot') {
+      // The hub may have moved us (a new chat joins it at once); rejoin that one after a reconnect.
+      joinedRoomId = msg.room.id;
+      try {
+        localStorage.setItem(ROOM_KEY, msg.room.id);
+      } catch {
+        // Not remembered across reloads; fine.
+      }
       // Only now does the hub know which room this connection is in, so its replies reach us.
       inRoom = true;
       flush();
