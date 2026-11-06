@@ -15,7 +15,8 @@ export type CharacterProps = {
   target: Anchor;
   pose: Pose;
   bubble: string | null;
-  alert: boolean;
+  /** A flag over its head: something waits for its owner. */
+  alert: string | null;
   fill: number | null;
   dim: boolean;
   selected: boolean;

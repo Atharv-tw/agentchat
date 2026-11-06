@@ -4,6 +4,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { send } from '../socket';
 import { personColor, type Stream, useStore } from '../store';
+import { CardView } from './Cards';
 
 const EMPTY: Message[] = [];
 const GROUP_MS = 5 * 60_000;
@@ -18,9 +19,12 @@ export function Chat() {
   const tabs = useMemo(() => {
     const list = Object.values(threads).filter((t) => t.roomId === room.id);
     const main = list.filter((t) => t.kind === 'main');
-    const rest = list.filter((t) => t.kind !== 'main').sort((a, b) => a.createdAt - b.createdAt);
+    // Consultation threads stay out of the tabs unless one is open.
+    const rest = list
+      .filter((t) => t.kind !== 'main' && (t.kind !== 'task' || t.id === activeId))
+      .sort((a, b) => a.createdAt - b.createdAt);
     return [...main, ...rest];
-  }, [threads, room.id]);
+  }, [threads, room.id, activeId]);
 
   const active = activeId ? threads[activeId] : tabs[0];
 
@@ -55,7 +59,13 @@ function ThreadLabel({ thread }: { thread: Thread }) {
     const agent = agents[thread.memberAgentIds[0] ?? ''];
     return <>DM · {agent?.name ?? thread.title}</>;
   }
-  return <>⑂ {thread.title}</>;
+  if (thread.kind === 'task') return <>⇄ {thread.title}</>;
+  return (
+    <>
+      ⑂ {thread.title}
+      {thread.status === 'reported' ? ' ✓' : ''}
+    </>
+  );
 }
 
 function Approvals() {
@@ -275,7 +285,19 @@ function SystemRow({ message: m }: { message: Message }) {
       </div>
     );
   }
-  return <div className="sys">{m.body}</div>;
+  if (card && card.kind !== 'ledger') {
+    return (
+      <div className="sys withcard">
+        <div style={{ whiteSpace: 'pre-wrap' }}>{m.body}</div>
+        <CardView card={card} />
+      </div>
+    );
+  }
+  return (
+    <div className="sys" style={{ whiteSpace: 'pre-wrap' }}>
+      {m.body}
+    </div>
+  );
 }
 
 function Markdown({ text }: { text: string }) {

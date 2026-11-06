@@ -2,12 +2,18 @@ import type {
   Agent,
   AgentPresence,
   Approval,
+  Delegation,
+  Doc,
+  DocComment,
+  DocVersion,
   HubToClient,
   HumanPresence,
+  LedgerEntry,
   Message,
   Room,
   Run,
   RuntimeStatus,
+  Summary,
   Template,
   Thread,
   User,
@@ -40,7 +46,19 @@ type State = {
   editingAgentId: string | null;
   inspectingRunId: string | null;
   toasts: Toast[];
+  ledger: Record<string, LedgerEntry>;
+  summaries: Record<string, Summary>;
+  docs: Record<string, Doc>;
+  docVersions: Record<string, DocVersion[]>;
+  docComments: Record<string, DocComment[]>;
+  delegations: Record<string, Delegation>;
+  /** Report drafts waiting for this person's approval, by branch. */
+  reportDrafts: Record<string, string>;
+  panel: Panel;
+  openDocId: string | null;
 };
+
+export type Panel = 'chat' | 'plan' | 'ledger' | 'branches';
 
 type Actions = {
   apply(msg: HubToClient): void;
@@ -50,6 +68,9 @@ type Actions = {
   setCreatingAgent(open: boolean): void;
   setEditingAgent(id: string | null): void;
   inspectRun(id: string | null): void;
+  setPanel(panel: Panel): void;
+  openDoc(id: string | null): void;
+  dropDraft(threadId: string): void;
   toast(text: string): void;
   dismissToast(id: number): void;
 };
@@ -91,6 +112,24 @@ export const useStore = create<State & Actions>((set, get) => ({
   editingAgentId: null,
   inspectingRunId: null,
   toasts: [],
+  ledger: {},
+  summaries: {},
+  docs: {},
+  docVersions: {},
+  docComments: {},
+  delegations: {},
+  reportDrafts: {},
+  panel: 'chat',
+  openDocId: null,
+
+  setPanel: (panel) => set({ panel }),
+  openDoc: (openDocId) => set({ openDocId, panel: openDocId ? 'plan' : 'chat' }),
+  dropDraft: (threadId) =>
+    set((s) => {
+      const reportDrafts = { ...s.reportDrafts };
+      delete reportDrafts[threadId];
+      return { reportDrafts };
+    }),
 
   setConnected: (connected) => set({ connected }),
   setActiveThread: (activeThreadId) => set({ activeThreadId }),
@@ -136,6 +175,14 @@ export const useStore = create<State & Actions>((set, get) => ({
           agentPresence: Object.fromEntries(msg.agentPresence.map((p) => [p.agentId, p])),
           humanPresence: Object.fromEntries(msg.humanPresence.map((p) => [p.userId, p])),
           approvals: byId(msg.approvals),
+          ledger: byId(msg.ledger),
+          summaries: Object.fromEntries(
+            msg.summaries.filter((x) => !x.closed).map((x) => [x.threadId, x]),
+          ),
+          docs: byId(msg.docs),
+          docVersions: {},
+          docComments: {},
+          delegations: byId(msg.delegations),
           activeThreadId:
             s.activeThreadId && msg.threads.some((t) => t.id === s.activeThreadId)
               ? s.activeThreadId
@@ -228,8 +275,60 @@ export const useStore = create<State & Actions>((set, get) => ({
           return { approvals };
         });
         return;
+      case 'ledger.upsert':
+        set((s) => ({ ledger: { ...s.ledger, [msg.entry.id]: msg.entry } }));
+        return;
+      case 'summary.upsert':
+        if (msg.summary.closed) return;
+        set((s) => ({ summaries: { ...s.summaries, [msg.summary.threadId]: msg.summary } }));
+        return;
+      case 'doc.upsert':
+        set((s) => ({ docs: { ...s.docs, [msg.doc.id]: msg.doc } }));
+        return;
+      case 'doc.detail':
+        set((s) => ({
+          docVersions: { ...s.docVersions, [msg.docId]: msg.versions },
+          docComments: { ...s.docComments, [msg.docId]: msg.comments },
+        }));
+        return;
+      case 'doc.version':
+        set((s) => {
+          const list = (s.docVersions[msg.version.docId] ?? []).filter(
+            (v) => v.version !== msg.version.version,
+          );
+          return {
+            docVersions: {
+              ...s.docVersions,
+              [msg.version.docId]: [...list, msg.version].sort((a, b) => a.version - b.version),
+            },
+          };
+        });
+        return;
+      case 'comment.upsert':
+        set((s) => {
+          const list = (s.docComments[msg.comment.docId] ?? []).filter(
+            (c) => c.id !== msg.comment.id,
+          );
+          return {
+            docComments: {
+              ...s.docComments,
+              [msg.comment.docId]: [...list, msg.comment].sort((a, b) => a.createdAt - b.createdAt),
+            },
+          };
+        });
+        return;
+      case 'delegation.upsert':
+        set((s) => ({ delegations: { ...s.delegations, [msg.delegation.id]: msg.delegation } }));
+        return;
+      case 'report.drafted':
+        set((s) => ({ reportDrafts: { ...s.reportDrafts, [msg.threadId]: msg.body } }));
+        return;
       case 'dm.opened':
-        set({ activeThreadId: msg.thread.id });
+        set((s) => ({
+          activeThreadId: msg.thread.id,
+          panel: 'chat',
+          threads: { ...s.threads, [msg.thread.id]: msg.thread },
+        }));
         return;
       case 'error':
         get().toast(msg.message);

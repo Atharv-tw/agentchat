@@ -527,6 +527,12 @@ export class Hub implements RunPort, HubApi {
     caller: { kind: 'human' | 'agent'; originUserId: string; chainDepth: number; selfId?: string },
   ): void {
     let targets = mentioned;
+    // "@planner ask @researcher …": when an agent that can delegate is mentioned, the other agents
+    // named are for it to consult, not to be called twice.
+    const delegators = targets.filter((a) =>
+      this.templates.get(a.template).template.tools.includes('consult_agents'),
+    );
+    if (delegators.length > 0) targets = delegators;
     // In a DM, and in an assignment's branch, a person's message goes to the agent there.
     if (
       caller.kind === 'human' &&

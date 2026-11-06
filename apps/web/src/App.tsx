@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AgentCard } from './components/AgentCard';
-import { Chat } from './components/Chat';
 import { CreateAgent } from './components/CreateAgent';
+import { LeftPane, ReportDraft } from './components/Panels';
 import { RunInspector } from './components/RunInspector';
 import { Toasts } from './components/Toasts';
 import { TopBar } from './components/TopBar';
@@ -134,7 +134,7 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
       <TopBar onSignOut={onSignOut} />
       <div className="main" ref={mainRef}>
         <section className="left" style={{ width: `${split}%` }}>
-          {room ? <Chat /> : <div className="empty">Connecting…</div>}
+          {room ? <LeftPane /> : <div className="empty">Connecting…</div>}
         </section>
         <div
           className="splitter"
@@ -150,6 +150,7 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
       {creating && <CreateAgent />}
       {editing && <CreateAgent agent={editing} />}
       {inspecting && <RunInspector runId={inspecting} />}
+      <ReportDraft />
       <Toasts />
     </div>
   );

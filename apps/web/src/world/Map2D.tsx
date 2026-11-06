@@ -13,7 +13,8 @@ export function Map2D({ layout }: { layout: Layout }) {
   const threads = useStore((s) => s.threads);
   const select = useStore((s) => s.selectAgent);
   const setActiveThread = useStore((s) => s.setActiveThread);
-  const { cast, owners } = useCast(layout);
+  const { cast, owners, links } = useCast(layout);
+  const where = new Map(cast.map((c) => [c.id, c.target.position]));
   const main = Object.values(threads).find((t) => t.roomId === room.id && t.kind === 'main');
 
   return (
@@ -86,6 +87,13 @@ export function Map2D({ layout }: { layout: Layout }) {
       {layout.seats.map((s) => (
         <circle key={s.name} cx={s.position[0]} cy={s.position[2]} r={0.26} className="m-seat" />
       ))}
+      {links.map(([a, b]) => {
+        const pa = where.get(a);
+        const pb = where.get(b);
+        return pa && pb ? (
+          <line key={`${a}-${b}`} x1={pa[0]} y1={pa[2]} x2={pb[0]} y2={pb[2]} className="m-link" />
+        ) : null;
+      })}
       {cast.map((c) => (
         <g
           key={c.id}
@@ -124,7 +132,7 @@ export function Map2D({ layout }: { layout: Layout }) {
           </text>
           {c.alert && (
             <text y={-0.7} className="m-alert">
-              needs approval
+              {c.alert}
             </text>
           )}
           {!c.alert && c.bubble && c.pose !== 'sleep' && (

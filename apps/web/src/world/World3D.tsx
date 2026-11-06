@@ -33,11 +33,34 @@ function TagProjector({ anchors, elements }: { anchors: TagAnchors; elements: Ta
   return null;
 }
 
+/** Dashed lines from an asking agent to the agents it is consulting, following them as they walk. */
+function DelegationLinks({ anchors, links }: { anchors: TagAnchors; links: [string, string][] }) {
+  const geometry = useMemo(() => new THREE.BufferGeometry(), []);
+  const material = useMemo(
+    () => new THREE.LineDashedMaterial({ color: '#8b7cf6', dashSize: 0.25, gapSize: 0.18 }),
+    [],
+  );
+  const line = useMemo(() => new THREE.LineSegments(geometry, material), [geometry, material]);
+  useFrame(() => {
+    const points: number[] = [];
+    for (const [a, b] of links) {
+      const pa = anchors.get(a);
+      const pb = anchors.get(b);
+      if (!pa || !pb) continue;
+      points.push(pa.x, 1.6, pa.z, pb.x, 1.6, pb.z);
+    }
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+    geometry.computeBoundingSphere();
+    line.computeLineDistances();
+  });
+  return <primitive object={line} />;
+}
+
 function Tag({ c }: { c: Cast }) {
   const asleep = c.pose === 'sleep';
   return (
     <div className="tag3d">
-      {c.alert && <div className="bubble alert">needs approval</div>}
+      {c.alert && <div className="bubble alert">{c.alert}</div>}
       {!c.alert && c.bubble && !asleep && <div className="bubble">{c.bubble}</div>}
       {asleep && <div className="zzz">z z z</div>}
       <span
@@ -56,7 +79,7 @@ export function World3D({ layout, dark }: { layout: Layout; dark: boolean }) {
   const threads = useStore((s) => s.threads);
   const select = useStore((s) => s.selectAgent);
   const setActiveThread = useStore((s) => s.setActiveThread);
-  const { cast, owners } = useCast(layout);
+  const { cast, owners, links } = useCast(layout);
   const anchors = useRef<TagAnchors>(new Map()).current;
   const elements = useRef<TagElements>(new Map()).current;
   const pal = dark ? DARK : LIGHT;
@@ -95,6 +118,7 @@ export function World3D({ layout, dark }: { layout: Layout; dark: boolean }) {
           <Character key={c.id} {...c} layout={layout} tags={anchors} />
         ))}
         <TagProjector anchors={anchors} elements={elements} />
+        <DelegationLinks anchors={anchors} links={links} />
         <MapControls
           makeDefault
           enableDamping

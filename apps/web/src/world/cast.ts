@@ -26,6 +26,8 @@ function tail(text: string, n = 90): string {
 export function useCast(layout: Layout): {
   cast: Cast[];
   owners: ({ name: string; color: string } | null)[];
+  /** [asker, consulted] pairs while a consultation runs. */
+  links: [string, string][];
 } {
   const room = useStore((s) => s.room)!;
   const users = useStore((s) => s.users);
@@ -37,6 +39,7 @@ export function useCast(layout: Layout): {
   const streams = useStore((s) => s.streams);
   const selected = useStore((s) => s.selectedAgentId);
   const select = useStore((s) => s.selectAgent);
+  const delegations = useStore((s) => s.delegations);
 
   return useMemo(() => {
     const humans = room.memberIds.filter((id) => users[id]);
@@ -73,7 +76,7 @@ export function useCast(layout: Layout): {
         target,
         pose,
         bubble: null,
-        alert: false,
+        alert: null,
         fill: null,
         dim: !p?.online,
         selected: false,
@@ -122,7 +125,14 @@ export function useCast(layout: Layout): {
         target,
         pose,
         bubble,
-        alert: state === 'waiting',
+        alert:
+          state === 'waiting'
+            ? 'needs approval'
+            : Object.values(delegations).some(
+                  (d) => d.childAgentId === agentId && d.status === 'pending_acceptance',
+                )
+              ? 'assignment waiting'
+              : null,
         fill: p?.contextFill ?? null,
         dim: false,
         selected: selected === agentId,
@@ -136,7 +146,17 @@ export function useCast(layout: Layout): {
       const u = userId ? users[userId] : undefined;
       return u ? { name: u.displayName, color: personColor(u.handle) } : null;
     });
-    return { cast: out, owners };
+    const present = new Set(out.map((c) => c.id));
+    const links: [string, string][] = Object.values(delegations)
+      .filter(
+        (d) =>
+          d.kind === 'consult' &&
+          (d.status === 'queued' || d.status === 'running') &&
+          d.parentAgentId,
+      )
+      .map((d) => [d.parentAgentId!, d.childAgentId] as [string, string])
+      .filter(([a, b]) => present.has(a) && present.has(b));
+    return { cast: out, owners, links };
   }, [
     room,
     users,

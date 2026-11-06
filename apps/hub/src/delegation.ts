@@ -288,6 +288,8 @@ export class Delegations {
       }),
       'read',
     );
+    // Record the thread first: the run may start (and move to running) inside enqueue.
+    this.hub.store.casDelegation(d.id, ['queued'], { threadId: thread.id });
     const childRun = this.hub.runs.enqueue({
       agent: child,
       thread,
@@ -302,9 +304,8 @@ export class Delegations {
       depth: run.depth + 1,
       delegationId: d.id,
     });
-    const updated = this.hub.store.casDelegation(d.id, ['queued'], {
+    const updated = this.hub.store.casDelegation(d.id, ['queued', 'running'], {
       childRunId: childRun.id,
-      threadId: thread.id,
     });
     if (updated) this.changed(updated);
   }

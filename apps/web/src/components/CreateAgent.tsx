@@ -36,6 +36,8 @@ export function CreateAgent({ agent }: { agent?: Agent }) {
   const [callRule, setCallRule] = useState<CallRule>(agent?.callRule ?? 'owner');
   const [allowed, setAllowed] = useState<string[]>(agent?.allowedCallers ?? []);
   const [agentCalls, setAgentCalls] = useState(agent?.acceptsAgentCalls ?? false);
+  const [assignments, setAssignments] = useState(agent?.acceptsAssignments ?? false);
+  const [skills, setSkills] = useState(agent?.skills ?? '');
   const [policy, setPolicy] = useState<ToolPolicy>(
     agent?.toolPolicy ?? template?.toolPolicy ?? 'chat',
   );
@@ -82,6 +84,8 @@ export function CreateAgent({ agent }: { agent?: Agent }) {
       callRule,
       allowedCallers: callRule === 'list' ? allowed : [],
       acceptsAgentCalls: agentCalls,
+      acceptsAssignments: assignments,
+      skills,
       toolPolicy: policy,
       dailyRunCap: cap,
       instructions,
@@ -204,7 +208,15 @@ export function CreateAgent({ agent }: { agent?: Agent }) {
               checked={agentCalls}
               onChange={(e) => setAgentCalls(e.target.checked)}
             />
-            Other agents may call it too (limited to a short chain)
+            Other agents may consult it (short, read-only questions)
+          </label>
+          <label className="hint" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <input
+              type="checkbox"
+              checked={assignments}
+              onChange={(e) => setAssignments(e.target.checked)}
+            />
+            Other agents may propose assignments to it (you accept each one)
           </label>
         </div>
 
@@ -254,6 +266,16 @@ export function CreateAgent({ agent }: { agent?: Agent }) {
           </label>
           <div />
         </div>
+
+        <label className="field">
+          <span>What it is good at (others see this when they look for help)</span>
+          <input
+            value={skills}
+            onChange={(e) => setSkills(e.target.value)}
+            placeholder="e.g. React and CSS, knows our design system"
+            maxLength={200}
+          />
+        </label>
 
         <label className="field">
           <span>Extra instructions (optional)</span>
