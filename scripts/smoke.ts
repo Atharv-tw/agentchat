@@ -43,6 +43,38 @@ const open = async (as: string, view: '3d' | 'map'): Promise<Page> => {
 const atharv = await open('atharv', '3d');
 const friend = await open('friend', 'map');
 const name = `smoke${Date.now() % 100_000}`;
+const CHAT = 'Smoke test';
+
+const railOf = (page: Page) => page.getByRole('navigation', { name: 'Chats' });
+/** Opens the rail the way a person does: the pointer comes in from the world. */
+const rail = async (page: Page) => {
+  await page.mouse.move(700, 450);
+  await page.waitForTimeout(400);
+  await railOf(page).hover();
+  return railOf(page);
+};
+
+// Everything happens in its own chat, so real chats never fill up with test agents.
+const smokeChat = async (page: Page, wait = false) => {
+  const list = await rail(page);
+  // The chats list fills in after connecting; HQ is always there.
+  await list.getByRole('button', { name: '# HQ', exact: true }).waitFor();
+  const row = list.getByRole('button', { name: `# ${CHAT}`, exact: true }).first();
+  if (wait) await row.waitFor({ timeout: 10_000 });
+  else if ((await row.count()) === 0) return false;
+  await row.click();
+  await page.locator('.chattitle').getByText(`# ${CHAT}`).waitFor();
+  return true;
+};
+if (!(await smokeChat(atharv))) {
+  await (await rail(atharv)).getByRole('button', { name: 'New chat' }).click();
+  await atharv.getByPlaceholder('Name the chat, then Enter').fill(CHAT);
+  await atharv.getByPlaceholder('Name the chat, then Enter').press('Enter');
+  await atharv.locator('.chattitle').getByText(`# ${CHAT}`).waitFor();
+  await atharv.getByTitle('Add someone to this chat').click();
+  await atharv.getByRole('menuitem', { name: 'Add Friend' }).click();
+}
+await smokeChat(friend, true);
 
 // Add a fake agent anyone may call, through the real form.
 await atharv.getByRole('button', { name: /More: add an agent/ }).click();
@@ -61,19 +93,12 @@ await box.press('Escape');
 await box.press('Enter');
 for (const page of [friend, atharv]) {
   await page
+    .locator('.msg')
     .getByText('Got it: "@' + name + ' hello from the smoke test"')
     .waitFor({ timeout: 15_000 });
 }
 // Start a subchat from the rail's + next to the chat; Friend sees it nested in their rail.
-const railOf = (page: Page) => page.getByRole('navigation', { name: 'Chats' });
-/** Opens the rail the way a person does: the pointer comes in from the world. */
-const rail = async (page: Page) => {
-  await page.mouse.move(700, 450);
-  await page.waitForTimeout(400);
-  await railOf(page).hover();
-  return railOf(page);
-};
-await (await rail(atharv)).getByRole('button', { name: 'Start a subchat in HQ' }).click();
+await (await rail(atharv)).getByRole('button', { name: `Start a subchat in ${CHAT}` }).click();
 await atharv.getByPlaceholder('e.g. Hero section').fill(`${name} notes`);
 await atharv.getByRole('button', { name: 'Start subchat', exact: true }).click();
 await (await rail(friend)).getByText(`${name} notes`).waitFor({ timeout: 10_000 });
@@ -87,6 +112,11 @@ if ((await railOf(friend).locator('.tree-row.kind-dm', { hasText: name }).count(
   errors.push('friend: sees Atharv’s private chat in the rail');
 }
 
+// Retire the test agent from its card, the way its owner would.
+await smokeChat(atharv);
+await atharv.locator('.msg button.name', { hasText: name }).first().click();
+await atharv.getByRole('button', { name: 'Retire', exact: true }).click();
+await atharv.getByRole('button', { name: 'Retire it' }).click();
 await atharv.screenshot({ path: 'smoke.png' });
 await browser.close();
 if (errors.length) {
