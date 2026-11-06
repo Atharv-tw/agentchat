@@ -62,10 +62,32 @@ for (const page of [friend, atharv]) {
     .getByText('Got it: "@' + name + ' hello from the smoke test"')
     .waitFor({ timeout: 15_000 });
 }
+// Start a subchat from the rail's + next to the chat; Friend sees it nested in their rail.
+const rail = (page: Page) => page.getByRole('navigation', { name: 'Chats' });
+await rail(atharv).hover();
+await atharv.getByRole('button', { name: 'Start a subchat in HQ' }).click();
+await atharv.getByPlaceholder('e.g. Hero section').fill(`${name} notes`);
+await atharv.getByRole('button', { name: 'Start subchat', exact: true }).click();
+await rail(friend).hover();
+await rail(friend).getByText(`${name} notes`).waitFor({ timeout: 10_000 });
+
+// A private chat with the agent shows in Atharv's rail and never in Friend's.
+await rail(atharv).hover();
+await rail(atharv).getByRole('button', { name: `@${name}` }).click();
+await atharv.getByPlaceholder(`Message ${name} privately`).waitFor();
+await rail(atharv).hover();
+await rail(atharv).locator('.tree-row.kind-dm', { hasText: name }).waitFor();
+await friend.waitForTimeout(500);
+if ((await rail(friend).locator('.tree-row.kind-dm', { hasText: name }).count()) > 0) {
+  errors.push('friend: sees Atharv’s private chat in the rail');
+}
+
 await atharv.screenshot({ path: 'smoke.png' });
 await browser.close();
 if (errors.length) {
   console.error('Page errors:\n' + errors.join('\n'));
   process.exit(1);
 }
-console.log(`smoke passed: @${name} answered Friend, both windows saw it (screenshot: smoke.png)`);
+console.log(
+  `smoke passed: @${name} answered Friend, a subchat showed in both rails, the private chat only in Atharv's (screenshot: smoke.png)`,
+);

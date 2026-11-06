@@ -1785,11 +1785,39 @@ button.rail-row:hover,
 .tree-row.on {
   background: var(--rail-active);
 }
+button.tree-row,
+.tree-row .name {
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+button.tree-row {
+  width: 100%;
+}
 .tree-row .name {
   flex: 1;
   min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: stretch;
+  padding: 0;
+  cursor: pointer;
+  outline: none;
+}
+.tree-row .name,
+.tree-row .text {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.tree-row .text {
+  flex: 1;
+  min-width: 0;
+}
+.tree-row:focus-within {
+  background: var(--rail-hover);
 }
 .tree-row.room .name {
   font-weight: 600;

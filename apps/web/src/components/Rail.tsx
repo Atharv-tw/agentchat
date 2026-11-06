@@ -246,33 +246,25 @@ function RoomGroup({ room }: { room: Room }) {
 
   return (
     <div className="room-group">
-      <div
-        className={`tree-row room ${current && activeId === main?.id ? 'on' : ''}`}
-        role="button"
-        tabIndex={0}
-        onClick={openMain}
-        onKeyDown={(e) => e.key === 'Enter' && openMain()}
-      >
+      <div className={`tree-row room ${current && activeId === main?.id ? 'on' : ''}`}>
         <button
           type="button"
           className={`caret ${open ? 'open' : ''} ${hasKids ? '' : 'none'}`}
-          aria-label={open ? 'Hide subchats' : 'Show subchats'}
-          onClick={(e) => {
-            e.stopPropagation();
-            setOpen((o) => !o);
-          }}
+          aria-label={open ? `Hide subchats of ${room.name}` : `Show subchats of ${room.name}`}
+          onClick={() => setOpen((o) => !o)}
         >
           <Icon name="chevron" size={13} />
         </button>
-        <span className="name"># {room.name}</span>
+        <button type="button" className="name" onClick={openMain}>
+          # {room.name}
+        </button>
         {main && (
           <button
             type="button"
             className="row-btn"
             title="Start a subchat"
             aria-label={`Start a subchat in ${room.name}`}
-            onClick={(e) => {
-              e.stopPropagation();
+            onClick={() => {
               if (current) draftSubchat({ parentId: main.id });
               else {
                 openThread(room.id, main.id);
@@ -377,25 +369,32 @@ function ChatRow({ thread, depth, current }: { thread: Thread; depth: number; cu
     <div
       className={`tree-row kind-${thread.kind} ${active ? 'on' : ''}`}
       style={{ paddingLeft: 8 + depth * 14 }}
-      role="button"
-      tabIndex={0}
-      onClick={pick}
       onContextMenu={(e) => menu(e, items)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') pick();
-        if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
-          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-          menu(
-            { preventDefault() {}, stopPropagation() {}, clientX: r.left + 20, clientY: r.bottom },
-            items,
-          );
-        }
-      }}
     >
-      <span className="kind-icon" title={thread.kind === 'dm' ? 'Private chat' : 'Subchat'}>
-        <Icon name={thread.kind === 'dm' ? 'lock' : 'branch'} size={13} />
-      </span>
-      <span className="name">{label}</span>
+      <button
+        type="button"
+        className="name"
+        onClick={pick}
+        onKeyDown={(e) => {
+          if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+            const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+            menu(
+              {
+                preventDefault() {},
+                stopPropagation() {},
+                clientX: r.left + 20,
+                clientY: r.bottom,
+              },
+              items,
+            );
+          }
+        }}
+      >
+        <span className="kind-icon" title={thread.kind === 'dm' ? 'Private chat' : 'Subchat'}>
+          <Icon name={thread.kind === 'dm' ? 'lock' : 'branch'} size={13} />
+        </span>
+        <span className="text">{label}</span>
+      </button>
       {waitingForMe && <span className="dot-alert" title="Waiting for you to accept" />}
       {thread.status === 'reported' && (
         <span className="hint small" title="Sent a summary back">
@@ -426,18 +425,16 @@ function AgentRow({ agent, onPick }: { agent: Agent; onPick: () => void }) {
     onPick();
   };
   return (
-    <div
+    <button
+      type="button"
       className="tree-row agent"
-      role="button"
-      tabIndex={0}
       onClick={talk}
-      onKeyDown={(e) => e.key === 'Enter' && talk()}
       title={home ? `Talk to ${agent.name} privately` : `${agent.name} is in no chat`}
     >
       <span className="agent-dot" style={{ background: personColor(agent.name) }} />
-      <span className="name">@{agent.name}</span>
+      <span className="text">@{agent.name}</span>
       <span className="hint small">{presence?.state ?? agent.template}</span>
-    </div>
+    </button>
   );
 }
 
@@ -446,18 +443,12 @@ function NewAgentRow() {
   const setCreating = useStore((s) => s.setCreatingAgent);
   if (!room) return null;
   return (
-    <div
-      className="tree-row add"
-      role="button"
-      tabIndex={0}
-      onClick={() => setCreating(true)}
-      onKeyDown={(e) => e.key === 'Enter' && setCreating(true)}
-    >
+    <button type="button" className="tree-row add" onClick={() => setCreating(true)}>
       <span className="kind-icon">
         <Icon name="plus" size={13} />
       </span>
-      <span className="name">New agent in # {room.name}</span>
-    </div>
+      <span className="text">New agent in # {room.name}</span>
+    </button>
   );
 }
 
