@@ -401,6 +401,8 @@ function Composer({ thread }: { thread: Thread }) {
   const [text, setText] = useState('');
   const [cursor, setCursor] = useState(0);
   const [pick, setPick] = useState(0);
+  /** Escape hides the suggestions until the text changes. */
+  const [dismissed, setDismissed] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
 
   const query = useMemo(() => {
@@ -410,7 +412,7 @@ function Composer({ thread }: { thread: Thread }) {
   }, [text, cursor]);
 
   const suggestions: Suggestion[] = useMemo(() => {
-    if (query === null || thread.kind === 'dm') return [];
+    if (query === null || dismissed || thread.kind === 'dm') return [];
     const roomAgents = room.agentIds
       .map((id) => agents[id])
       .filter((a): a is Agent => Boolean(a) && a!.retiredAt === null)
@@ -422,7 +424,7 @@ function Composer({ thread }: { thread: Thread }) {
     return [...roomAgents, ...people]
       .filter((s) => s.insert.toLowerCase().startsWith(query))
       .slice(0, 8);
-  }, [query, room, agents, users, thread.kind]);
+  }, [query, dismissed, room, agents, users, thread.kind]);
 
   useEffect(() => setPick(0), [query]);
 
@@ -466,7 +468,7 @@ function Composer({ thread }: { thread: Thread }) {
         return;
       }
       if (e.key === 'Escape') {
-        setCursor(-1);
+        setDismissed(true);
         return;
       }
     }
@@ -509,6 +511,7 @@ function Composer({ thread }: { thread: Thread }) {
         placeholder={placeholder}
         onChange={(e) => {
           setText(e.target.value);
+          setDismissed(false);
           setCursor(e.target.selectionStart);
         }}
         onSelect={(e) => setCursor(e.currentTarget.selectionStart)}

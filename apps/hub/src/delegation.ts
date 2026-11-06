@@ -32,6 +32,16 @@ const key = (...parts: string[]) =>
   createHash('sha256').update(parts.join('\u0000')).digest('hex').slice(0, 32);
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 
+/** What a report says was done, in a line or two, for the assignment's card. */
+function reportSummary(body: string): string {
+  const done = /##\s+Done\s*\n([\s\S]*?)(?:\n##\s|$)/.exec(body)?.[1] ?? '';
+  const items = done
+    .split('\n')
+    .map((l) => l.replace(/^[-*]\s*/, '').trim())
+    .filter((l) => l && l.toLowerCase() !== 'none');
+  return items.length ? `Done: ${items.slice(0, 3).join('; ')}`.slice(0, 600) : 'Reported back.';
+}
+
 export class Delegations {
   /** Parent runs blocked in `consult_agents`, waiting for their children. */
   private readonly waiting = new Map<string, Waiting>();
@@ -676,7 +686,7 @@ export class Delegations {
     const done = this.hub.store.casDelegation(d.id, ['running'], {
       status: 'done',
       findings: {
-        summary: report?.body.split('\n').slice(0, 8).join(' ').slice(0, 600) ?? 'Reported.',
+        summary: reportSummary(report?.body ?? ''),
         findings: [],
         confidence: 'medium',
         openQuestions: [],

@@ -1242,3 +1242,13 @@ button {
   stroke-width: 0.08;
   stroke-dasharray: 0.3 0.2;
 }
+
+.docbody {
+  overflow-x: auto;
+}
+.panel {
+  overflow-x: hidden;
+}
+.tabs {
+  scrollbar-width: thin;
+}
