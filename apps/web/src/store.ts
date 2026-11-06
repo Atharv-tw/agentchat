@@ -442,5 +442,5 @@ export const useStore = create<State & Actions>((set, get) => ({
 export function personColor(seed: string): string {
   let h = 0;
   for (const c of seed) h = (h * 31 + c.charCodeAt(0)) % 360;
-  return `hsl(${h} 62% 52%)`;
+  return `hsl(${h}, 62%, 52%)`;
 }

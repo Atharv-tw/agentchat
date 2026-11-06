@@ -73,7 +73,9 @@ await rail(friend).getByText(`${name} notes`).waitFor({ timeout: 10_000 });
 
 // A private chat with the agent shows in Atharv's rail and never in Friend's.
 await rail(atharv).hover();
-await rail(atharv).getByRole('button', { name: `@${name}` }).click();
+await rail(atharv)
+  .getByRole('button', { name: `@${name}` })
+  .click();
 await atharv.getByPlaceholder(`Message ${name} privately`).waitFor();
 await rail(atharv).hover();
 await rail(atharv).locator('.tree-row.kind-dm', { hasText: name }).waitFor();

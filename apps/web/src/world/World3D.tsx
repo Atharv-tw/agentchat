@@ -8,7 +8,7 @@ import { useStore } from '../store';
 import { Character, type TagAnchors } from './Character';
 import { type Cast, useCast } from './cast';
 import type { Layout } from './layout';
-import type { OfficeAsset } from './models';
+import { type OfficeAsset, useOfficeLook } from './models';
 import { DARK, FloorLabel, LIGHT, Room } from './Room';
 
 type TagElements = Map<string, HTMLDivElement>;
@@ -138,17 +138,26 @@ export function World3D({
   const elements = useRef<TagElements>(new Map()).current;
   const pal = dark ? DARK : LIGHT;
   const main = Object.values(threads).find((t) => t.roomId === room?.id && t.kind === 'main');
+  const working = useMemo(
+    () => new Set(cast.filter((c) => c.pose === 'work').map((c) => c.target.name)),
+    [cast],
+  );
+  useOfficeLook(office, dark, owners, working);
 
   return (
     <>
       <Canvas
         orthographic
         shadows
+        // No filmic tone mapping: it greys out whites, and this world is white or black.
+        flat
         dpr={[1, 1.5]}
         camera={{ position: [18, 17, 18], zoom: 40, near: -100, far: 300 }}
         onPointerMissed={() => select(null)}
       >
         <color attach="background" args={[pal.bg]} />
+        {/* The grounds fade into the page's white or black far from the office. */}
+        {office?.layout && <fog attach="fog" args={[pal.bg, 70, 150]} />}
         <ambientLight intensity={dark ? 0.55 : 0.8} />
         <hemisphereLight args={[dark ? '#8c88b8' : '#fff6e8', pal.floor, dark ? 0.35 : 0.45]} />
         <directionalLight
@@ -156,10 +165,10 @@ export function World3D({
           intensity={dark ? 1.0 : 1.4}
           castShadow
           shadow-mapSize={[2048, 2048]}
-          shadow-camera-left={-18}
-          shadow-camera-right={18}
-          shadow-camera-top={18}
-          shadow-camera-bottom={-18}
+          shadow-camera-left={-24}
+          shadow-camera-right={24}
+          shadow-camera-top={24}
+          shadow-camera-bottom={-24}
           shadow-bias={-0.0004}
         />
         {office?.layout ? (
