@@ -14,7 +14,9 @@
     "lint": "biome check .",
     "format": "biome format --write .",
     "shot": "tsx scripts/shot.ts",
-    "markers": "tsx scripts/export-markers.ts"
+    "markers": "tsx scripts/export-markers.ts",
+    "smoke": "tsx scripts/smoke.ts",
+    "backup": "pnpm --filter @agentchat/hub exec tsx src/backup.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.2",

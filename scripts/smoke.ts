@@ -1,0 +1,70 @@
+/**
+ * Browser smoke test against the running app (pnpm dev), as two people at once:
+ * Atharv adds a fake agent and calls it; Friend sees the reply; the world renders without errors.
+ * Run: pnpm smoke   (uses the Chromium Playwright keeps in ~/.cache/ms-playwright, or CHROME_PATH)
+ */
+import { existsSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { chromium, type Page } from 'playwright-core';
+
+const APP = process.env.APP_URL ?? 'http://127.0.0.1:5173';
+
+function chromePath(): string {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
+  const cache = join(homedir(), '.cache', 'ms-playwright');
+  const dir = existsSync(cache)
+    ? readdirSync(cache)
+        .filter((d) => /^chromium-\d+$/.test(d))
+        .sort()
+        .at(-1)
+    : undefined;
+  if (!dir) throw new Error('No Chromium found; set CHROME_PATH.');
+  return join(cache, dir, 'chrome-linux64', 'chrome');
+}
+
+const errors: string[] = [];
+const browser = await chromium.launch({
+  executablePath: chromePath(),
+  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+});
+const open = async (as: string): Promise<Page> => {
+  const page = await (
+    await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  ).newPage();
+  page.on('pageerror', (e) => errors.push(`${as}: ${e.message}`));
+  await page.goto(`${APP}/?as=${as}`);
+  await page.getByPlaceholder(/Message the room/).waitFor({ timeout: 15_000 });
+  return page;
+};
+
+const atharv = await open('atharv');
+const friend = await open('friend');
+const name = `smoke${Date.now() % 100_000}`;
+
+// Add a fake agent anyone may call, through the real form.
+await atharv.getByRole('button', { name: '+ New agent' }).click();
+await atharv.getByRole('button', { name: /Helper/ }).click();
+await atharv.getByPlaceholder('planner').fill(name);
+await atharv.getByRole('combobox').filter({ hasText: 'Claude' }).selectOption('fake');
+await atharv.getByText('Anyone in the room').click();
+await atharv.getByRole('button', { name: 'Create agent' }).click();
+await atharv.getByText(`added @${name}`).waitFor();
+
+// Call it from Friend's window and see the reply in both.
+const box = friend.getByPlaceholder(/Message the room/);
+await box.fill(`@${name} hello from the smoke test`);
+await box.press('Escape');
+await box.press('Enter');
+for (const page of [friend, atharv]) {
+  await page
+    .getByText('Got it: "@' + name + ' hello from the smoke test"')
+    .waitFor({ timeout: 15_000 });
+}
+await atharv.screenshot({ path: 'smoke.png' });
+await browser.close();
+if (errors.length) {
+  console.error('Page errors:\n' + errors.join('\n'));
+  process.exit(1);
+}
+console.log(`smoke passed: @${name} answered Friend, both windows saw it (screenshot: smoke.png)`);
