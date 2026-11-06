@@ -49,6 +49,7 @@ const toUser = (r: typeof t.users.$inferSelect): User => ({
   handle: r.handle,
   displayName: r.displayName,
   ownerRules: r.ownerRules,
+  isAdmin: r.isAdmin,
 });
 
 const toAgent = (r: AgentRow): Agent => ({
@@ -180,12 +181,13 @@ export class Store {
     return this.db.select().from(t.users).orderBy(asc(t.users.createdAt)).all().map(toUser);
   }
 
-  createUser(handle: string, displayName: string): User {
+  createUser(handle: string, displayName: string, isAdmin = false): User {
     const row = {
       id: newId('u'),
       handle: handle.toLowerCase(),
       displayName,
       ownerRules: '',
+      isAdmin,
       createdAt: Date.now(),
     };
     this.db.insert(t.users).values(row).run();
@@ -194,6 +196,62 @@ export class Store {
 
   setOwnerRules(userId: string, ownerRules: string): void {
     this.db.update(t.users).set({ ownerRules }).where(eq(t.users.id, userId)).run();
+  }
+
+  // -- invites and sessions (hosted hubs) ----------------------------------
+
+  createInvite(codeHash: string, createdBy: string | null, ttlMs: number): void {
+    const now = Date.now();
+    this.db
+      .insert(t.invites)
+      .values({ id: newId('inv'), codeHash, createdBy, createdAt: now, expiresAt: now + ttlMs })
+      .run();
+  }
+
+  /** Marks an unused, unexpired invite as used by `userId`; false if it can't be used. */
+  useInvite(codeHash: string, userId: string): boolean {
+    const now = Date.now();
+    const res = this.db
+      .update(t.invites)
+      .set({ usedBy: userId, usedAt: now })
+      .where(
+        and(
+          eq(t.invites.codeHash, codeHash),
+          isNull(t.invites.usedBy),
+          gte(t.invites.expiresAt, now),
+        ),
+      )
+      .run();
+    return res.changes === 1;
+  }
+
+  inviteUsable(codeHash: string): boolean {
+    const r = this.db.select().from(t.invites).where(eq(t.invites.codeHash, codeHash)).get();
+    return Boolean(r && !r.usedBy && r.expiresAt >= Date.now());
+  }
+
+  createSession(userId: string, tokenHash: string): void {
+    const now = Date.now();
+    this.db
+      .insert(t.sessions)
+      .values({ id: newId('s'), userId, tokenHash, createdAt: now, lastSeenAt: now })
+      .run();
+  }
+
+  userBySession(tokenHash: string): User | null {
+    const s = this.db.select().from(t.sessions).where(eq(t.sessions.tokenHash, tokenHash)).get();
+    if (!s) return null;
+    this.db.update(t.sessions).set({ lastSeenAt: Date.now() }).where(eq(t.sessions.id, s.id)).run();
+    return this.user(s.userId);
+  }
+
+  deleteSession(tokenHash: string): void {
+    this.db.delete(t.sessions).where(eq(t.sessions.tokenHash, tokenHash)).run();
+  }
+
+  /** Runs `fn` in one transaction, so joining (use invite, make person) is all or nothing. */
+  transaction<T>(fn: () => T): T {
+    return this.db.transaction(() => fn());
   }
 
   // -- bridges -------------------------------------------------------------

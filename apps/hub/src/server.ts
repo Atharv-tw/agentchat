@@ -1,6 +1,10 @@
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
 import type { RuntimeId } from '@agentchat/protocol';
 import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import { type AuthOptions, registerAuth, sameOrigin, sessionUser } from './auth';
 import { openDb } from './db';
 import { Hub } from './hub';
 import { hashToken, newToken } from './ids';
@@ -19,6 +23,10 @@ export type ServerOptions = {
   logLevel?: string;
   /** Force the scribe onto one runtime; tests use `fake`. */
   scribeRuntime?: RuntimeId | null;
+  /** Hosted hubs (not dev): how people join. */
+  auth?: AuthOptions;
+  /** The built web app to serve (apps/web/dist), for a hosted hub. */
+  webDir?: string | null;
 };
 
 const isLoopback = (req: FastifyRequest) =>
@@ -37,11 +45,19 @@ export async function createServer(
   app.addHook('onClose', async () => hub.close());
 
   app.get('/api/health', async () => ({ ok: true }));
+  const auth: AuthOptions = opts.auth ?? { ownerCode: null, publicUrl: null };
+  /** Who a browser request is: the picked dev user in dev, the session cookie otherwise. */
+  const who = (req: FastifyRequest<{ Querystring: { devUser?: string } }>) =>
+    opts.dev ? store.userByHandle(req.query.devUser ?? '') : sessionUser(store, req);
 
   if (opts.dev) {
     app.get('/api/dev/users', async () =>
       store.users().map((u) => ({ handle: u.handle, displayName: u.displayName })),
     );
+    app.get('/api/session', async () => ({
+      mode: 'dev',
+      users: store.users().map((u) => ({ handle: u.handle, displayName: u.displayName })),
+    }));
 
     // Pairs a bridge on this machine without a code. Dev only, loopback only.
     app.post<{ Body: { handle?: string } }>('/api/dev/pair', async (req, reply) => {
@@ -52,13 +68,15 @@ export async function createServer(
       store.createBridge(user.id, hashToken(token));
       return { token, userId: user.id, handle: user.handle };
     });
+  } else {
+    registerAuth(app, store, auth);
   }
 
   // The prompt a run was given, for the Context inspector. Only the agent's owner may read it.
   app.get<{ Params: { id: string }; Querystring: { devUser?: string } }>(
     '/api/runs/:id/context',
     async (req, reply) => {
-      const user = opts.dev ? store.userByHandle(req.query.devUser ?? '') : null;
+      const user = who(req);
       const run = store.run(req.params.id);
       const agent = run ? store.agent(run.agentId) : null;
       if (!user || !run || !agent || agent.ownerId !== user.id) {
@@ -73,7 +91,11 @@ export async function createServer(
       '/ws/client',
       { websocket: true },
       (socket, req) => {
-        const user = opts.dev ? store.userByHandle(req.query.devUser ?? '') : null;
+        if (!opts.dev && !sameOrigin(req, auth)) {
+          socket.close(4003, 'wrong origin');
+          return;
+        }
+        const user = who(req);
         if (!user) {
           socket.close(4001, 'sign in first');
           return;
@@ -95,7 +117,39 @@ export async function createServer(
     });
   });
 
+  if (opts.webDir && existsSync(opts.webDir)) serveWeb(app, opts.webDir);
+
   return { app, hub, store };
+}
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.glb': 'model/gltf-binary',
+  '.json': 'application/json',
+  '.woff2': 'font/woff2',
+};
+
+/** Serves the built web app; any other path gets index.html, which routes in the browser. */
+function serveWeb(app: FastifyInstance, dir: string): void {
+  const root = normalize(dir);
+  app.setNotFoundHandler(async (req, reply) => {
+    if (req.method !== 'GET' || req.url.startsWith('/api/') || req.url.startsWith('/ws/'))
+      return reply.code(404).send({ error: 'not found' });
+    const path = normalize(join(root, decodeURIComponent(req.url.split('?')[0]!)));
+    const inside = path.startsWith(root) && extname(path) !== '';
+    const file = inside && existsSync(path) ? path : join(root, 'index.html');
+    const body = await readFile(file);
+    // Built files have hashed names, so they can be cached for good; index.html never.
+    reply.header(
+      'cache-control',
+      file.includes('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+    );
+    return reply.type(TYPES[extname(file)] ?? 'application/octet-stream').send(body);
+  });
 }
 
 /** Makes sure the dev users exist, and with `seedRoom`, that they share a first room. */

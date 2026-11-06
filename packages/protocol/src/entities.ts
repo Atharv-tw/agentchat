@@ -36,6 +36,8 @@ export const User = z.object({
   handle: z.string(),
   displayName: z.string(),
   ownerRules: z.string(),
+  /** Can make invite links (the person who set the hub up). */
+  isAdmin: z.boolean().default(false),
 });
 export type User = z.infer<typeof User>;
 
