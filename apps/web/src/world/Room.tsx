@@ -50,7 +50,7 @@ const pointer = {
 };
 
 /** Text painted on the floor. Unlike an HTML tag it needs no React portal and scales with zoom. */
-function FloorLabel({
+export function FloorLabel({
   text,
   color,
   position,

@@ -1,6 +1,7 @@
 import { Component, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { defaultLayout } from './layout';
 import { Map2D } from './Map2D';
+import { useCharacterModel, useOffice } from './models';
 import { World3D } from './World3D';
 
 const MODE_KEY = 'agentchat.worldMode';
@@ -41,7 +42,11 @@ class Fallback extends Component<
 }
 
 export function World() {
-  const layout = useMemo(() => defaultLayout(), []);
+  const office = useOffice();
+  const characterModel = useCharacterModel();
+  const fallback = useMemo(() => defaultLayout(), []);
+  // The Blender office's markers decide where everything is, when it has them all.
+  const layout = office?.layout ?? fallback;
   const dark = usePrefersDark();
   const canRender3D = useMemo(webglAvailable, []);
   const [mode, setMode] = useState<'3d' | 'map'>(() => {
@@ -65,7 +70,13 @@ export function World() {
   const map = <Map2D layout={layout} />;
   return (
     <div className="world-canvas">
-      {show3D ? <Fallback fallback={map}>{<World3D layout={layout} dark={dark} />}</Fallback> : map}
+      {show3D ? (
+        <Fallback fallback={map}>
+          {<World3D layout={layout} dark={dark} office={office} characterModel={characterModel} />}
+        </Fallback>
+      ) : (
+        map
+      )}
       <div className="world-overlay">
         <div className="legend">
           Table: free or talking · Desk: working · Bed: offline

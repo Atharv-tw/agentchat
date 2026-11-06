@@ -1,0 +1,406 @@
+{
+  "tableRadius": 2.3,
+  "markers": [
+    {
+      "name": "seat_01",
+      "position": [0, 0, 3.15],
+      "facing": 3.141592653589793
+    },
+    {
+      "name": "seat_02",
+      "position": [1.5749999999999997, 0, 2.727980021920982],
+      "facing": -2.6179938779914944
+    },
+    {
+      "name": "seat_03",
+      "position": [2.7279800219209815, 0, 1.5750000000000004],
+      "facing": -2.0943951023931957
+    },
+    {
+      "name": "seat_04",
+      "position": [3.15, 0, 1.9288187086570813e-16],
+      "facing": -1.5707963267948968
+    },
+    {
+      "name": "seat_05",
+      "position": [2.727980021920982, 0, -1.5749999999999993],
+      "facing": -1.047197551196598
+    },
+    {
+      "name": "seat_06",
+      "position": [1.5749999999999997, 0, -2.727980021920982],
+      "facing": -0.5235987755982987
+    },
+    {
+      "name": "seat_07",
+      "position": [3.8576374173141627e-16, 0, -3.15],
+      "facing": -1.2246467991473532e-16
+    },
+    {
+      "name": "seat_08",
+      "position": [-1.5750000000000004, 0, -2.7279800219209815],
+      "facing": 0.523598775598299
+    },
+    {
+      "name": "seat_09",
+      "position": [-2.727980021920981, 0, -1.5750000000000013],
+      "facing": 1.0471975511965972
+    },
+    {
+      "name": "seat_10",
+      "position": [-3.15, 0, -5.786456125971243e-16],
+      "facing": 1.5707963267948963
+    },
+    {
+      "name": "seat_11",
+      "position": [-2.7279800219209815, 0, 1.5750000000000004],
+      "facing": 2.0943951023931957
+    },
+    {
+      "name": "seat_12",
+      "position": [-1.5750000000000013, 0, 2.7279800219209807],
+      "facing": 2.617993877991494
+    },
+    {
+      "name": "zoneA_desk_01",
+      "position": [-10.9, 0, -10],
+      "facing": 3.141592653589793
+    },
+    {
+      "name": "zoneA_desk_02",
+      "position": [-9.3, 0, -10],
+      "facing": 3.141592653589793
+    },
+    {
+      "name": "zoneA_desk_03",
+      "position": [-7.7, 0, -10],
+      "facing": 3.141592653589793
+    },
+    {
+      "name": "zoneA_desk_04",
+      "position": [-6.1, 0, -10],
+      "facing": 3.141592653589793
+    },
+    {
+      "name": "zoneA_bed_01",
+      "position": [-10.9, 0, -6.6],
+      "facing": 3.141592653589793
+    },
+    {
+      "name": "zoneA_bed_02",
+      "position": [-9.3, 0, -6.6],
+      "facing": 3.141592653589793
+    },
+    {
+      "name": "zoneA_bed_03",
+      "position": [-7.7, 0, -6.6],
+      "facing": 3.141592653589793
+    },
+    {
+      "name": "zoneA_bed_04",
+      "position": [-6.1, 0, -6.6],
+      "facing": 3.141592653589793
+    },
+    {
+      "name": "zoneA_human_desk",
+      "position": [-11.9, 0, -8.7],
+      "facing": -1.5707963267948966
+    },
+    {
+      "name": "zoneA_human_bed",
+      "position": [-11.9, 0, -6.6],
+      "facing": 3.141592653589793
+    },
+    {
+      "name": "zoneA_board",
+      "position": [-5.3, 0, -8.9],
+      "facing": -1.5707963267948966
+    },
+    {
+      "name": "zoneA_center",
+      "position": [-8.5, 0, -8.5],
+      "facing": 0
+    },
+    {
+      "name": "zoneB_desk_01",
+      "position": [6.1, 0, -10],
+      "facing": 3.141592653589793
+    },
+    {
+      "name": "zoneB_desk_02",
+      "position": [7.7, 0, -10],
+      "facing": 3.141592653589793
+    },
+    {
+      "name": "zoneB_desk_03",
+      "position": [9.3, 0, -10],
+      "facing": 3.141592653589793
+    },
+    {
+      "name": "zoneB_desk_04",
+      "position": [10.9, 0, -10],
+      "facing": 3.141592653589793
+    },
+    {
+      "name": "zoneB_bed_01",
+      "position": [6.1, 0, -6.6],
+      "facing": 3.141592653589793
+    },
+    {
+      "name": "zoneB_bed_02",
+      "position": [7.7, 0, -6.6],
+      "facing": 3.141592653589793
+    },
+    {
+      "name": "zoneB_bed_03",
+      "position": [9.3, 0, -6.6],
+      "facing": 3.141592653589793
+    },
+    {
+      "name": "zoneB_bed_04",
+      "position": [10.9, 0, -6.6],
+      "facing": 3.141592653589793
+    },
+    {
+      "name": "zoneB_human_desk",
+      "position": [11.9, 0, -8.7],
+      "facing": 1.5707963267948966
+    },
+    {
+      "name": "zoneB_human_bed",
+      "position": [11.9, 0, -6.6],
+      "facing": 3.141592653589793
+    },
+    {
+      "name": "zoneB_board",
+      "position": [5.3, 0, -8.9],
+      "facing": 1.5707963267948966
+    },
+    {
+      "name": "zoneB_center",
+      "position": [8.5, 0, -8.5],
+      "facing": 0
+    },
+    {
+      "name": "zoneC_desk_01",
+      "position": [-10.9, 0, 10],
+      "facing": 0
+    },
+    {
+      "name": "zoneC_desk_02",
+      "position": [-9.3, 0, 10],
+      "facing": 0
+    },
+    {
+      "name": "zoneC_desk_03",
+      "position": [-7.7, 0, 10],
+      "facing": 0
+    },
+    {
+      "name": "zoneC_desk_04",
+      "position": [-6.1, 0, 10],
+      "facing": 0
+    },
+    {
+      "name": "zoneC_bed_01",
+      "position": [-10.9, 0, 6.6],
+      "facing": 0
+    },
+    {
+      "name": "zoneC_bed_02",
+      "position": [-9.3, 0, 6.6],
+      "facing": 0
+    },
+    {
+      "name": "zoneC_bed_03",
+      "position": [-7.7, 0, 6.6],
+      "facing": 0
+    },
+    {
+      "name": "zoneC_bed_04",
+      "position": [-6.1, 0, 6.6],
+      "facing": 0
+    },
+    {
+      "name": "zoneC_human_desk",
+      "position": [-11.9, 0, 8.7],
+      "facing": -1.5707963267948966
+    },
+    {
+      "name": "zoneC_human_bed",
+      "position": [-11.9, 0, 6.6],
+      "facing": 0
+    },
+    {
+      "name": "zoneC_board",
+      "position": [-5.3, 0, 8.9],
+      "facing": -1.5707963267948966
+    },
+    {
+      "name": "zoneC_center",
+      "position": [-8.5, 0, 8.5],
+      "facing": 0
+    },
+    {
+      "name": "zoneD_desk_01",
+      "position": [6.1, 0, 10],
+      "facing": 0
+    },
+    {
+      "name": "zoneD_desk_02",
+      "position": [7.7, 0, 10],
+      "facing": 0
+    },
+    {
+      "name": "zoneD_desk_03",
+      "position": [9.3, 0, 10],
+      "facing": 0
+    },
+    {
+      "name": "zoneD_desk_04",
+      "position": [10.9, 0, 10],
+      "facing": 0
+    },
+    {
+      "name": "zoneD_bed_01",
+      "position": [6.1, 0, 6.6],
+      "facing": 0
+    },
+    {
+      "name": "zoneD_bed_02",
+      "position": [7.7, 0, 6.6],
+      "facing": 0
+    },
+    {
+      "name": "zoneD_bed_03",
+      "position": [9.3, 0, 6.6],
+      "facing": 0
+    },
+    {
+      "name": "zoneD_bed_04",
+      "position": [10.9, 0, 6.6],
+      "facing": 0
+    },
+    {
+      "name": "zoneD_human_desk",
+      "position": [11.9, 0, 8.7],
+      "facing": 1.5707963267948966
+    },
+    {
+      "name": "zoneD_human_bed",
+      "position": [11.9, 0, 6.6],
+      "facing": 0
+    },
+    {
+      "name": "zoneD_board",
+      "position": [5.3, 0, 8.9],
+      "facing": 1.5707963267948966
+    },
+    {
+      "name": "zoneD_center",
+      "position": [8.5, 0, 8.5],
+      "facing": 0
+    },
+    {
+      "name": "wp_ring_0",
+      "position": [1.798612132115922, 0, 4.342233802803048],
+      "facing": 0,
+      "links": ["wp_ring_1"]
+    },
+    {
+      "name": "wp_ring_1",
+      "position": [4.342233802803048, 0, 1.7986121321159223],
+      "facing": 0,
+      "links": ["wp_ring_2"]
+    },
+    {
+      "name": "wp_ring_2",
+      "position": [4.342233802803048, 0, -1.7986121321159219],
+      "facing": 0,
+      "links": ["wp_ring_3"]
+    },
+    {
+      "name": "wp_ring_3",
+      "position": [1.7986121321159225, 0, -4.342233802803048],
+      "facing": 0,
+      "links": ["wp_ring_4"]
+    },
+    {
+      "name": "wp_ring_4",
+      "position": [-1.7986121321159214, 0, -4.342233802803048],
+      "facing": 0,
+      "links": ["wp_ring_5"]
+    },
+    {
+      "name": "wp_ring_5",
+      "position": [-4.3422338028030465, 0, -1.7986121321159247],
+      "facing": 0,
+      "links": ["wp_ring_6"]
+    },
+    {
+      "name": "wp_ring_6",
+      "position": [-4.342233802803047, 0, 1.7986121321159232],
+      "facing": 0,
+      "links": ["wp_ring_7"]
+    },
+    {
+      "name": "wp_ring_7",
+      "position": [-1.798612132115925, 0, 4.3422338028030465],
+      "facing": 0,
+      "links": ["wp_ring_0"]
+    },
+    {
+      "name": "wp_zoneA_entry",
+      "position": [-5.27, 0, -5.27],
+      "facing": 0,
+      "links": ["wp_ring_5", "wp_zoneA_in"]
+    },
+    {
+      "name": "wp_zoneA_in",
+      "position": [-8.5, 0, -8.5],
+      "facing": 0,
+      "links": []
+    },
+    {
+      "name": "wp_zoneB_entry",
+      "position": [5.27, 0, -5.27],
+      "facing": 0,
+      "links": ["wp_ring_3", "wp_zoneB_in"]
+    },
+    {
+      "name": "wp_zoneB_in",
+      "position": [8.5, 0, -8.5],
+      "facing": 0,
+      "links": []
+    },
+    {
+      "name": "wp_zoneC_entry",
+      "position": [-5.27, 0, 5.27],
+      "facing": 0,
+      "links": ["wp_ring_7", "wp_zoneC_in"]
+    },
+    {
+      "name": "wp_zoneC_in",
+      "position": [-8.5, 0, 8.5],
+      "facing": 0,
+      "links": []
+    },
+    {
+      "name": "wp_zoneD_entry",
+      "position": [5.27, 0, 5.27],
+      "facing": 0,
+      "links": ["wp_ring_0", "wp_zoneD_in"]
+    },
+    {
+      "name": "wp_zoneD_in",
+      "position": [8.5, 0, 8.5],
+      "facing": 0,
+      "links": []
+    },
+    {
+      "name": "table",
+      "position": [0, 0, 0],
+      "facing": 0
+    }
+  ]
+}

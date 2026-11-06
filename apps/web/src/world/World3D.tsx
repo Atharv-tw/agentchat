@@ -2,11 +2,13 @@ import { MapControls } from '@react-three/drei';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { useStore } from '../store';
 import { Character, type TagAnchors } from './Character';
 import { type Cast, useCast } from './cast';
 import type { Layout } from './layout';
-import { DARK, LIGHT, Room } from './Room';
+import type { OfficeAsset } from './models';
+import { DARK, FloorLabel, LIGHT, Room } from './Room';
 
 type TagElements = Map<string, HTMLDivElement>;
 
@@ -74,7 +76,17 @@ function Tag({ c }: { c: Cast }) {
   );
 }
 
-export function World3D({ layout, dark }: { layout: Layout; dark: boolean }) {
+export function World3D({
+  layout,
+  dark,
+  office,
+  characterModel,
+}: {
+  layout: Layout;
+  dark: boolean;
+  office: OfficeAsset | null;
+  characterModel: GLTF | null;
+}) {
   const room = useStore((s) => s.room)!;
   const threads = useStore((s) => s.threads);
   const select = useStore((s) => s.selectAgent);
@@ -108,14 +120,30 @@ export function World3D({ layout, dark }: { layout: Layout; dark: boolean }) {
           shadow-camera-bottom={-18}
           shadow-bias={-0.0004}
         />
-        <Room
-          layout={layout}
-          pal={pal}
-          owners={owners}
-          onTable={() => main && setActiveThread(main.id)}
-        />
+        {office?.layout ? (
+          <>
+            <primitive object={office.scene} />
+            {layout.zones.map((z, i) =>
+              owners[i] ? (
+                <FloorLabel
+                  key={z.id}
+                  text={`${owners[i]!.name}’s corner`}
+                  color={owners[i]!.color}
+                  position={[z.center[0], 0.02, z.center[2] + (z.center[2] > 0 ? -3.55 : 3.55)]}
+                />
+              ) : null,
+            )}
+          </>
+        ) : (
+          <Room
+            layout={layout}
+            pal={pal}
+            owners={owners}
+            onTable={() => main && setActiveThread(main.id)}
+          />
+        )}
         {cast.map((c) => (
-          <Character key={c.id} {...c} layout={layout} tags={anchors} />
+          <Character key={c.id} {...c} layout={layout} tags={anchors} model={characterModel} />
         ))}
         <TagProjector anchors={anchors} elements={elements} />
         <DelegationLinks anchors={anchors} links={links} />

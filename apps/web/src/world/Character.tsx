@@ -2,7 +2,9 @@ import { RoundedBox } from '@react-three/drei';
 import { type ThreeEvent, useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { type Anchor, findPath, type Layout } from './layout';
+import { ModelBody } from './models';
 
 export type Pose = 'sit' | 'work' | 'sleep' | 'stand';
 
@@ -129,7 +131,7 @@ function ContextRing({ fill }: { fill: number }) {
   );
 }
 
-export function Character(p: CharacterProps & { tags: TagAnchors }) {
+export function Character(p: CharacterProps & { tags: TagAnchors; model?: GLTF | null }) {
   const outer = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
   const pos = useRef(new THREE.Vector3(...p.target.position));
@@ -169,11 +171,16 @@ export function Character(p: CharacterProps & { tags: TagAnchors }) {
         heading.current = Math.atan2(d.x, d.z);
       }
       g.rotation.y = lerpAngle(g.rotation.y, heading.current, 0.25);
-      b.position.set(0, Math.abs(Math.sin(t * 9)) * 0.09, 0);
+      if (p.model) b.position.set(0, 0, 0);
+      else b.position.set(0, Math.abs(Math.sin(t * 9)) * 0.09, 0);
       b.rotation.set(0, 0, Math.sin(t * 9) * 0.05);
     } else {
       g.rotation.y = lerpAngle(g.rotation.y, p.target.facing, 0.12);
-      if (p.pose === 'sleep') {
+      if (p.model) {
+        // The model's own clips do the sitting, typing and sleeping.
+        b.position.set(0, 0, 0);
+        b.rotation.set(0, 0, 0);
+      } else if (p.pose === 'sleep') {
         b.position.set(0, 0.45, 0.62);
         b.rotation.set(Math.PI / 2, 0, 0);
         b.scale.setScalar(1 + Math.sin(t * 1.2) * 0.015);
@@ -233,49 +240,63 @@ export function Character(p: CharacterProps & { tags: TagAnchors }) {
       )}
       {p.fill !== null && !asleep && <ContextRing fill={p.fill} />}
       <group ref={body}>
-        <mesh position={[0, 0.56, 0]} castShadow>
-          <capsuleGeometry args={[0.26, p.kind === 'human' ? 0.5 : 0.4, 6, 14]} />
-          <meshStandardMaterial color={p.color} transparent={p.dim} opacity={opacity} />
-        </mesh>
-        {p.kind === 'agent' ? (
-          <group position={[0, 1.15, 0]}>
-            <RoundedBox args={[0.52, 0.42, 0.44]} radius={0.12} smoothness={4} castShadow>
-              <meshStandardMaterial color="#f4f2f8" transparent={p.dim} opacity={opacity} />
-            </RoundedBox>
-            <mesh position={[0, 0, 0.215]}>
-              <planeGeometry args={[0.4, 0.26]} />
-              <meshStandardMaterial color="#1c1d26" />
-            </mesh>
-            {[-0.09, 0.09].map((x) => (
-              <mesh key={x} position={[x, asleep ? -0.01 : 0.01, 0.222]}>
-                {asleep ? (
-                  <boxGeometry args={[0.07, 0.012, 0.01]} />
-                ) : (
-                  <sphereGeometry args={[0.035, 10, 10]} />
-                )}
-                <meshStandardMaterial color={p.color} emissive={p.color} emissiveIntensity={1.4} />
-              </mesh>
-            ))}
-            <mesh position={[0, 0.27, 0]}>
-              <cylinderGeometry args={[0.012, 0.012, 0.14, 6]} />
-              <meshStandardMaterial color="#8a8798" />
-            </mesh>
-            <mesh position={[0, 0.35, 0]}>
-              <sphereGeometry args={[0.04, 10, 10]} />
-              <meshStandardMaterial color={p.color} emissive={p.color} emissiveIntensity={0.8} />
-            </mesh>
-          </group>
+        {p.model ? (
+          <ModelBody gltf={p.model} color={p.color} pose={p.pose} walking={walking} dim={p.dim} />
         ) : (
-          <group position={[0, 1.28, 0]}>
-            <mesh castShadow>
-              <sphereGeometry args={[0.24, 20, 20]} />
-              <meshStandardMaterial color="#f1d3b8" transparent={p.dim} opacity={opacity} />
+          <>
+            <mesh position={[0, 0.56, 0]} castShadow>
+              <capsuleGeometry args={[0.26, p.kind === 'human' ? 0.5 : 0.4, 6, 14]} />
+              <meshStandardMaterial color={p.color} transparent={p.dim} opacity={opacity} />
             </mesh>
-            <mesh position={[0, 0.08, -0.03]} rotation={[-0.3, 0, 0]}>
-              <sphereGeometry args={[0.25, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
-              <meshStandardMaterial color="#3b2f2a" />
-            </mesh>
-          </group>
+            {p.kind === 'agent' ? (
+              <group position={[0, 1.15, 0]}>
+                <RoundedBox args={[0.52, 0.42, 0.44]} radius={0.12} smoothness={4} castShadow>
+                  <meshStandardMaterial color="#f4f2f8" transparent={p.dim} opacity={opacity} />
+                </RoundedBox>
+                <mesh position={[0, 0, 0.215]}>
+                  <planeGeometry args={[0.4, 0.26]} />
+                  <meshStandardMaterial color="#1c1d26" />
+                </mesh>
+                {[-0.09, 0.09].map((x) => (
+                  <mesh key={x} position={[x, asleep ? -0.01 : 0.01, 0.222]}>
+                    {asleep ? (
+                      <boxGeometry args={[0.07, 0.012, 0.01]} />
+                    ) : (
+                      <sphereGeometry args={[0.035, 10, 10]} />
+                    )}
+                    <meshStandardMaterial
+                      color={p.color}
+                      emissive={p.color}
+                      emissiveIntensity={1.4}
+                    />
+                  </mesh>
+                ))}
+                <mesh position={[0, 0.27, 0]}>
+                  <cylinderGeometry args={[0.012, 0.012, 0.14, 6]} />
+                  <meshStandardMaterial color="#8a8798" />
+                </mesh>
+                <mesh position={[0, 0.35, 0]}>
+                  <sphereGeometry args={[0.04, 10, 10]} />
+                  <meshStandardMaterial
+                    color={p.color}
+                    emissive={p.color}
+                    emissiveIntensity={0.8}
+                  />
+                </mesh>
+              </group>
+            ) : (
+              <group position={[0, 1.28, 0]}>
+                <mesh castShadow>
+                  <sphereGeometry args={[0.24, 20, 20]} />
+                  <meshStandardMaterial color="#f1d3b8" transparent={p.dim} opacity={opacity} />
+                </mesh>
+                <mesh position={[0, 0.08, -0.03]} rotation={[-0.3, 0, 0]}>
+                  <sphereGeometry args={[0.25, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
+                  <meshStandardMaterial color="#3b2f2a" />
+                </mesh>
+              </group>
+            )}
+          </>
         )}
         {p.prop && <Prop kind={p.prop} color={p.color} />}
       </group>
