@@ -28,18 +28,20 @@ const browser = await chromium.launch({
   executablePath: chromePath(),
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
-const open = async (as: string): Promise<Page> => {
-  const page = await (
-    await browser.newContext({ viewport: { width: 1440, height: 900 } })
-  ).newPage();
+// Atharv's window draws the 3D office; Friend's uses the flat map, because two software-rendered
+// 3D windows at once are slow enough here to miss replies.
+const open = async (as: string, view: '3d' | 'map'): Promise<Page> => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await context.addInitScript((mode) => localStorage.setItem('agentchat.worldMode', mode), view);
+  const page = await context.newPage();
   page.on('pageerror', (e) => errors.push(`${as}: ${e.message}`));
   await page.goto(`${APP}/?as=${as}`);
   await page.getByPlaceholder(/Message the room/).waitFor({ timeout: 15_000 });
   return page;
 };
 
-const atharv = await open('atharv');
-const friend = await open('friend');
+const atharv = await open('atharv', '3d');
+const friend = await open('friend', 'map');
 const name = `smoke${Date.now() % 100_000}`;
 
 // Add a fake agent anyone may call, through the real form.
@@ -63,24 +65,25 @@ for (const page of [friend, atharv]) {
     .waitFor({ timeout: 15_000 });
 }
 // Start a subchat from the rail's + next to the chat; Friend sees it nested in their rail.
-const rail = (page: Page) => page.getByRole('navigation', { name: 'Chats' });
-await rail(atharv).hover();
-await atharv.getByRole('button', { name: 'Start a subchat in HQ' }).click();
+const railOf = (page: Page) => page.getByRole('navigation', { name: 'Chats' });
+/** Opens the rail the way a person does: the pointer comes in from the world. */
+const rail = async (page: Page) => {
+  await page.mouse.move(700, 450);
+  await page.waitForTimeout(400);
+  await railOf(page).hover();
+  return railOf(page);
+};
+await (await rail(atharv)).getByRole('button', { name: 'Start a subchat in HQ' }).click();
 await atharv.getByPlaceholder('e.g. Hero section').fill(`${name} notes`);
 await atharv.getByRole('button', { name: 'Start subchat', exact: true }).click();
-await rail(friend).hover();
-await rail(friend).getByText(`${name} notes`).waitFor({ timeout: 10_000 });
+await (await rail(friend)).getByText(`${name} notes`).waitFor({ timeout: 10_000 });
 
 // A private chat with the agent shows in Atharv's rail and never in Friend's.
-await rail(atharv).hover();
-await rail(atharv)
-  .getByRole('button', { name: `@${name}` })
-  .click();
+await (await rail(atharv)).getByRole('button', { name: `@${name}` }).click();
 await atharv.getByPlaceholder(`Message ${name} privately`).waitFor();
-await rail(atharv).hover();
-await rail(atharv).locator('.tree-row.kind-dm', { hasText: name }).waitFor();
+await (await rail(atharv)).locator('.tree-row.kind-dm', { hasText: name }).waitFor();
 await friend.waitForTimeout(500);
-if ((await rail(friend).locator('.tree-row.kind-dm', { hasText: name }).count()) > 0) {
+if ((await railOf(friend).locator('.tree-row.kind-dm', { hasText: name }).count()) > 0) {
   errors.push('friend: sees Atharv’s private chat in the rail');
 }
 
