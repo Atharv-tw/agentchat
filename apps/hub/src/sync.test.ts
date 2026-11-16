@@ -62,9 +62,7 @@ describe('devices sync through the relay', () => {
   });
 
   it('never stores message text on the hub', () => {
-    const rows = hub.store.db.$client
-      .prepare('SELECT ct, meta, routing FROM events')
-      .all() as Record<string, unknown>[];
+    const rows = hub.store.eventsAfter(room.id, 0, 10_000).map((e) => ({ ct: e.ct, meta: e.meta, routing: e.routing }));
     const dump = JSON.stringify(rows);
     expect(dump).not.toContain('hello from atharv');
     expect(dump).not.toContain('say hi');
