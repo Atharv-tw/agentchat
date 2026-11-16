@@ -1,23 +1,21 @@
 import type { ContextManifest } from '@agentchat/protocol';
-import { useEffect, useState } from 'react';
-import { currentHandle } from '../socket';
+import { useEffect } from 'react';
+import { send } from '../socket';
 import { useStore } from '../store';
 
 /** Shows exactly what an agent was given for one run, so "why did it say that?" has an answer. */
 export function RunInspector({ runId }: { runId: string }) {
   const inspectRun = useStore((s) => s.inspectRun);
   const close = () => inspectRun(null);
-  const [data, setData] = useState<{
-    manifest: ContextManifest | null;
-    prompt: string | null;
-  } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // What a run was given is kept on your own devices (the runner writes it to your stream).
+  const raw = useStore((s) => s.runContexts[runId]);
+  const data = raw
+    ? { manifest: raw.manifest as ContextManifest | null, prompt: raw.prompt }
+    : null;
+  const error = null as string | null;
 
   useEffect(() => {
-    fetch(`/api/runs/${runId}/context?devUser=${encodeURIComponent(currentHandle() ?? '')}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`hub answered ${r.status}`))))
-      .then(setData)
-      .catch((e: Error) => setError(e.message));
+    send({ type: 'run.context', runId });
   }, [runId]);
 
   return (

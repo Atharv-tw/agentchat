@@ -1517,17 +1517,13 @@ export class Engine implements HubApi {
       },
       { deviceId: id.deviceId!, signSec: id.keys.signSec },
     );
-    const envelopes = this.keys
-      .scopes()
-      .flatMap((scope) =>
-        this.keys
-          .allKeys(scope)
-          .map(({ epoch, key }) => ({
-            scope,
-            epoch,
-            sealed: this.keys.seal(key, [device])[0]!.sealed,
-          })),
-      );
+    const envelopes = this.keys.scopes().flatMap((scope) =>
+      this.keys.allKeys(scope).map(({ epoch, key }) => ({
+        scope,
+        epoch,
+        sealed: this.keys.seal(key, [device])[0]!.sealed,
+      })),
+    );
     await this.link.request({
       type: 'device.approve',
       deviceId: device.deviceId,

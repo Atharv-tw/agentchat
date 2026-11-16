@@ -94,8 +94,8 @@ export class Link {
       if (this.closed || ev.code === 4001 || ev.code === 4004) return;
       const wait = this.backoff;
       this.backoff = Math.min(this.backoff * 2, 15_000);
-      const t = setTimeout(() => this.connect(), wait);
-      (t as { unref?: () => void }).unref?.();
+      // Not unref'd: a runner with nothing else to do must stay up to reconnect.
+      setTimeout(() => this.connect(), wait);
     };
   }
 

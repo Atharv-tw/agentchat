@@ -9,3 +9,4 @@ export { Link, LinkError, type SocketFactory } from './link';
 export { ftsQuery, memorySearch, recall } from './recall';
 export { applyOps, capture } from './replica';
 export { extractKeys, type RunRecord, Store } from './store';
+export { type Oo1Db, oo1Driver } from './oo1';

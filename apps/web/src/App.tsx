@@ -60,10 +60,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!handle) return;
-    connect(handle);
+    if (!handle || !session) return;
+    connect(handle, session.mode === 'invite');
     return () => disconnect();
-  }, [handle]);
+  }, [handle, session]);
 
   if (error || !session) {
     return (
