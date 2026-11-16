@@ -1,6 +1,6 @@
 import type { Agent, HubToClient, Room, Thread } from '@agentchat/protocol';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { startBridge, startHub, TestClient } from './testkit';
+import { shareRoom, startBridge, startHub, TestClient } from './testkit';
 
 type Of<T extends HubToClient['type']> = Extract<HubToClient, { type: T }>;
 const is =
@@ -21,11 +21,9 @@ describe('every chat in the chats list', () => {
     hub = await startHub();
     atharv = await new TestClient().open(hub.base, 'atharv');
     friend = await new TestClient().open(hub.base, 'friend');
-    const welcome = await atharv.wait(is('welcome'));
-    room = welcome.rooms[0]!;
-    atharv.send({ type: 'room.join', roomId: room.id });
-    main = (await atharv.wait(is('snapshot'))).threads.find((t) => t.kind === 'main')!;
     bridge = await startBridge(hub.base, 'atharv');
+    room = await shareRoom(atharv, [friend]);
+    main = (await atharv.wait(is('snapshot'))).threads.find((t) => t.kind === 'main')!;
     atharv.send({
       type: 'agent.create',
       roomId: room.id,
@@ -43,6 +41,7 @@ describe('every chat in the chats list', () => {
       },
     });
     helper = (await atharv.wait(is('agent.upsert', (m) => m.agent.name === 'helper'))).agent;
+    await friend.wait(is('agent.upsert', (m) => m.agent.name === 'helper'));
     // The friend is looking at a chat of their own, not this one.
     friend.send({ type: 'room.create', name: 'Friend corner' });
     await friend.wait(is('snapshot', (m) => m.room.name === 'Friend corner'));
@@ -56,8 +55,10 @@ describe('every chat in the chats list', () => {
   });
 
   it('lists the threads you can see in every chat when you connect', async () => {
-    const welcome = await friend.wait(is('welcome'));
+    const again = await new TestClient().open(hub.base, 'friend');
+    const welcome = [...again.inbox].reverse().find(is('welcome'))!;
     expect(welcome.threads.some((t) => t.id === main.id)).toBe(true);
+    again.close();
   });
 
   it('tells people in other chats about a new subchat, but not about a private chat', async () => {
@@ -80,7 +81,9 @@ describe('every chat in the chats list', () => {
 
     // Coming back later, the index has the subchat and still not the private chat.
     const again = await new TestClient().open(hub.base, 'friend');
-    const welcome = await again.wait(is('welcome'));
+    await again.engine.waitFor(() => again.engine.store.thread(sub.thread.id) !== null);
+    again.engine.sendUiWelcome();
+    const welcome = [...again.inbox].reverse().find(is('welcome'))!;
     expect(welcome.threads.some((t) => t.id === sub.thread.id)).toBe(true);
     expect(welcome.threads.some((t) => t.id === dm.id)).toBe(false);
     again.close();

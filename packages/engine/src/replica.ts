@@ -13,7 +13,12 @@ export type Captured<T> = {
   result: T;
   ops: RowOp[];
   /** Metadata rows the command wrote (threads and their members), before and after. */
-  meta: { t: string; k: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null }[];
+  meta: {
+    t: string;
+    k: string;
+    before: Record<string, unknown> | null;
+    after: Record<string, unknown> | null;
+  }[];
   /** Revisions of the replicated rows at the time, for compare-and-set. */
   revs: Map<string, number>;
 };
@@ -37,7 +42,9 @@ const where = (table: string) =>
     .join(' AND ');
 
 function readRow(db: Db, table: string, key: string): Record<string, unknown> | null {
-  const row = db.$driver.prepare(`SELECT * FROM ${table} WHERE ${where(table)}`).get(...keyValues(table, key));
+  const row = db.$driver
+    .prepare(`SELECT * FROM ${table} WHERE ${where(table)}`)
+    .get(...keyValues(table, key));
   return row ? { ...row } : null;
 }
 
@@ -57,7 +64,10 @@ export function capture<T>(db: Db, fn: () => T): Captured<T> {
     d.exec('UPDATE _capture SET active = 1 WHERE id = 1');
     const result = fn();
     d.exec('UPDATE _capture SET active = 0 WHERE id = 1');
-    const changed = d.prepare('SELECT tbl, k FROM _changes ORDER BY rowid').all() as { tbl: string; k: string }[];
+    const changed = d.prepare('SELECT tbl, k FROM _changes ORDER BY rowid').all() as {
+      tbl: string;
+      k: string;
+    }[];
     const after = changed.map((c) => ({ ...c, row: readRow(db, c.tbl, c.k) }));
     d.exec('ROLLBACK TO capture');
     d.exec('RELEASE capture');

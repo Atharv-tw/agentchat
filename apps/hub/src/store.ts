@@ -170,7 +170,12 @@ export class Store {
     return this.db.select().from(t.users).orderBy(asc(t.users.createdAt)).all().map(toUser);
   }
 
-  createUser(handle: string, displayName: string, isAdmin = false, githubId: string | null = null): PublicUser {
+  createUser(
+    handle: string,
+    displayName: string,
+    isAdmin = false,
+    githubId: string | null = null,
+  ): PublicUser {
     const row = {
       id: newId('u'),
       handle: handle.toLowerCase(),
@@ -197,7 +202,11 @@ export class Store {
       .update(t.invites)
       .set({ usedBy: userId, usedAt: now })
       .where(
-        and(eq(t.invites.codeHash, codeHash), isNull(t.invites.usedBy), gte(t.invites.expiresAt, now)),
+        and(
+          eq(t.invites.codeHash, codeHash),
+          isNull(t.invites.usedBy),
+          gte(t.invites.expiresAt, now),
+        ),
       )
       .run();
     return res.changes === 1;
@@ -239,7 +248,13 @@ export class Store {
     sig: string | null;
     tokenHash: string | null;
   }): DeviceInfo {
-    const row = { ...input, id: newId('dv'), runtimes: [], createdAt: Date.now(), lastSeenAt: Date.now() };
+    const row = {
+      ...input,
+      id: newId('dv'),
+      runtimes: [],
+      createdAt: Date.now(),
+      lastSeenAt: Date.now(),
+    };
     this.db.insert(t.devices).values(row).run();
     return this.device(row.id)!;
   }
@@ -359,7 +374,13 @@ export class Store {
       .sort((a, b) => a.createdAt - b.createdAt);
   }
 
-  createRoom(input: { id: string; ownerId: string; metaCt: string; mainThreadId: string; mainMetaCt: string }): RoomMeta {
+  createRoom(input: {
+    id: string;
+    ownerId: string;
+    metaCt: string;
+    mainThreadId: string;
+    mainMetaCt: string;
+  }): RoomMeta {
     const now = Date.now();
     this.db.transaction((tx) => {
       tx.insert(t.rooms)
@@ -372,7 +393,13 @@ export class Store {
         })
         .run();
       tx.insert(t.roomMembers)
-        .values({ roomId: input.id, userId: input.ownerId, role: 'owner', joinSeq: 0, joinedAt: now })
+        .values({
+          roomId: input.id,
+          userId: input.ownerId,
+          role: 'owner',
+          joinSeq: 0,
+          joinedAt: now,
+        })
         .run();
       tx.insert(t.threads)
         .values({
@@ -461,7 +488,11 @@ export class Store {
   thread(id: string): ThreadMeta | null {
     const r = this.db.select().from(t.threads).where(eq(t.threads.id, id)).get();
     if (!r) return null;
-    const members = this.db.select().from(t.threadMembers).where(eq(t.threadMembers.threadId, id)).all();
+    const members = this.db
+      .select()
+      .from(t.threadMembers)
+      .where(eq(t.threadMembers.threadId, id))
+      .all();
     return {
       id: r.id,
       roomId: r.roomId,
@@ -502,7 +533,9 @@ export class Store {
     return this.thread(r.id)!;
   }
 
-  createThread(input: Omit<ThreadMeta, 'status' | 'epoch' | 'reportDocId' | 'createdAt'>): ThreadMeta {
+  createThread(
+    input: Omit<ThreadMeta, 'status' | 'epoch' | 'reportDocId' | 'createdAt'>,
+  ): ThreadMeta {
     this.db.transaction((tx) => {
       tx.insert(t.threads)
         .values({
@@ -539,7 +572,13 @@ export class Store {
 
   updateThread(
     id: string,
-    patch: Partial<{ status: ThreadMeta['status']; briefDocId: string | null; reportDocId: string | null; metaCt: string; epoch: number }>,
+    patch: Partial<{
+      status: ThreadMeta['status'];
+      briefDocId: string | null;
+      reportDocId: string | null;
+      metaCt: string;
+      epoch: number;
+    }>,
   ): ThreadMeta {
     this.db.update(t.threads).set(patch).where(eq(t.threads.id, id)).run();
     return this.thread(id)!;
@@ -618,7 +657,10 @@ export class Store {
       .run();
   }
 
-  updateAgent(id: string, patch: Partial<Omit<AgentMeta, 'id' | 'ownerId' | 'createdAt'>>): AgentMeta {
+  updateAgent(
+    id: string,
+    patch: Partial<Omit<AgentMeta, 'id' | 'ownerId' | 'createdAt'>>,
+  ): AgentMeta {
     this.db.update(t.agents).set(patch).where(eq(t.agents.id, id)).run();
     return this.agent(id)!;
   }
@@ -644,10 +686,7 @@ export class Store {
     return r ? toEvent(r) : null;
   }
 
-  append(
-    stream: string,
-    e: Omit<StreamEvent, 'stream' | 'seq' | 'at'>,
-  ): StreamEvent {
+  append(stream: string, e: Omit<StreamEvent, 'stream' | 'seq' | 'at'>): StreamEvent {
     const seq = this.headSeq(stream) + 1;
     const row = {
       stream,
@@ -670,7 +709,12 @@ export class Store {
   }
 
   /** A plaintext metadata change, in order with the stream's events. */
-  appendMeta(stream: string, threadId: string | null, meta: MetaChange, scope = 'meta'): StreamEvent {
+  appendMeta(
+    stream: string,
+    threadId: string | null,
+    meta: MetaChange,
+    scope = 'meta',
+  ): StreamEvent {
     return this.append(stream, {
       eventId: newId('meta'),
       threadId,
@@ -793,7 +837,12 @@ export class Store {
 
   // -- keys, snapshots, leases ------------------------------------------------------------------
 
-  putEnvelopes(scope: string, epoch: number, byDevice: string, list: { deviceId: string; sealed: string }[]): void {
+  putEnvelopes(
+    scope: string,
+    epoch: number,
+    byDevice: string,
+    list: { deviceId: string; sealed: string }[],
+  ): void {
     for (const e of list) {
       this.db
         .insert(t.envelopes)
@@ -813,7 +862,11 @@ export class Store {
         .select({ d: t.envelopes.deviceId })
         .from(t.envelopes)
         .where(
-          and(eq(t.envelopes.scope, scope), eq(t.envelopes.epoch, epoch), eq(t.envelopes.deviceId, deviceId)),
+          and(
+            eq(t.envelopes.scope, scope),
+            eq(t.envelopes.epoch, epoch),
+            eq(t.envelopes.deviceId, deviceId),
+          ),
         )
         .get(),
     );
@@ -960,7 +1013,14 @@ export class Store {
     const conds = [
       eq(t.runs.agentId, agentId),
       gte(t.runs.createdAt, since),
-      inArray(t.runs.status, ['queued', 'running', 'waiting_approval', 'done', 'failed', 'stopped']),
+      inArray(t.runs.status, [
+        'queued',
+        'running',
+        'waiting_approval',
+        'done',
+        'failed',
+        'stopped',
+      ]),
     ];
     if (notOriginUserId) conds.push(ne(t.runs.originUserId, notOriginUserId));
     return (
@@ -1038,7 +1098,13 @@ export class Store {
 
   // -- approvals --------------------------------------------------------------------------------
 
-  createApproval(input: { id: string; runId: string; agentId: string; threadId: string; ct: string }): ApprovalMeta {
+  createApproval(input: {
+    id: string;
+    runId: string;
+    agentId: string;
+    threadId: string;
+    ct: string;
+  }): ApprovalMeta {
     const row = { ...input, status: 'pending' as const, createdAt: Date.now() };
     this.db.insert(t.approvals).values(row).run();
     return row;
@@ -1047,11 +1113,23 @@ export class Store {
   approval(id: string): ApprovalMeta | null {
     const r = this.db.select().from(t.approvals).where(eq(t.approvals.id, id)).get();
     return r
-      ? { id: r.id, runId: r.runId, agentId: r.agentId, threadId: r.threadId, status: r.status, ct: r.ct, createdAt: r.createdAt }
+      ? {
+          id: r.id,
+          runId: r.runId,
+          agentId: r.agentId,
+          threadId: r.threadId,
+          status: r.status,
+          ct: r.ct,
+          createdAt: r.createdAt,
+        }
       : null;
   }
 
-  decideApproval(id: string, status: ApprovalMeta['status'], decidedBy: string | null): ApprovalMeta {
+  decideApproval(
+    id: string,
+    status: ApprovalMeta['status'],
+    decidedBy: string | null,
+  ): ApprovalMeta {
     this.db
       .update(t.approvals)
       .set({ status, decidedBy, decidedAt: Date.now() })
@@ -1081,7 +1159,11 @@ export class Store {
 
   // -- delegations (metadata) -------------------------------------------------------------------
 
-  createDelegation(input: Omit<DelegationMeta, 'childRunId' | 'threadId' | 'tokens' | 'createdAt' | 'endedAt'> & { idempotencyKey: string }): { delegation: DelegationMeta; created: boolean } {
+  createDelegation(
+    input: Omit<DelegationMeta, 'childRunId' | 'threadId' | 'tokens' | 'createdAt' | 'endedAt'> & {
+      idempotencyKey: string;
+    },
+  ): { delegation: DelegationMeta; created: boolean } {
     const existing = this.db
       .select()
       .from(t.delegations)
@@ -1090,7 +1172,14 @@ export class Store {
     if (existing) return { delegation: this.delegation(existing.id)!, created: false };
     this.db
       .insert(t.delegations)
-      .values({ ...input, childRunId: null, threadId: null, tokens: 0, createdAt: Date.now(), endedAt: null })
+      .values({
+        ...input,
+        childRunId: null,
+        threadId: null,
+        tokens: 0,
+        createdAt: Date.now(),
+        endedAt: null,
+      })
       .run();
     return { delegation: this.delegation(input.id)!, created: true };
   }
@@ -1123,7 +1212,9 @@ export class Store {
   casDelegation(
     id: string,
     from: DelegationMeta['status'][],
-    patch: Partial<Pick<DelegationMeta, 'status' | 'childRunId' | 'threadId' | 'tokens' | 'endedAt'>>,
+    patch: Partial<
+      Pick<DelegationMeta, 'status' | 'childRunId' | 'threadId' | 'tokens' | 'endedAt'>
+    >,
   ): DelegationMeta | null {
     const res = this.db
       .update(t.delegations)

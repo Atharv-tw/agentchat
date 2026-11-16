@@ -85,26 +85,68 @@ describe('joining a hosted hub with invites', () => {
     expect(cannot.statusCode).toBe(403);
   });
 
-  it('takes browsers by session cookie from its own page only, and pairs bridges by token', async () => {
-    const closeCode = (headers: Record<string, string>, path = '/ws/client') =>
+  it('takes browsers by session cookie from its own page only', async () => {
+    const closeCode = (headers: Record<string, string>) =>
       new Promise<number>((resolve) => {
-        const ws = new WebSocket(`ws://${base}${path}`, { headers });
+        const ws = new WebSocket(`ws://${base}/ws/device`, { headers });
         ws.on('close', (code) => resolve(code));
-        ws.on('message', () => ws.close(1000));
+        ws.on('message', (raw) => {
+          const msg = JSON.parse(raw.toString());
+          if (msg.type === 'challenge') {
+            // A new browser registers its keys; the hub knows who it is from the cookie.
+            ws.send(
+              JSON.stringify({
+                type: 'hello',
+                protocol: 2,
+                deviceId: null,
+                register: {
+                  kind: 'browser',
+                  name: 'test',
+                  boxPub: 'x',
+                  signPub: 'y',
+                  pairCode: null,
+                },
+                token: null,
+                sig: null,
+                cursors: {},
+              }),
+            );
+          }
+          if (msg.type === 'welcome') ws.close(1000);
+        });
       });
     expect(await closeCode({ origin: PUBLIC })).toBe(4001);
     expect(await closeCode({ origin: 'https://evil.test', cookie: friendCookie })).toBe(4003);
     expect(await closeCode({ origin: PUBLIC, cookie: friendCookie })).toBe(1000);
+  });
 
-    const paired = await app.inject({
-      method: 'POST',
-      url: '/api/bridges',
-      headers: { cookie: friendCookie },
-    });
-    const { token, hub } = paired.json();
-    expect(hub).toBe(PUBLIC);
-    expect(await closeCode({ authorization: `Bearer ${token}` }, '/ws/bridge')).toBe(1000);
-    expect(await closeCode({ authorization: 'Bearer wrong' }, '/ws/bridge')).toBe(4001);
+  it('links a runner only with a code made by one of its person’s devices', async () => {
+    const hello = (pairCode: string) =>
+      new Promise<number>((resolve) => {
+        const ws = new WebSocket(`ws://${base}/ws/device`);
+        ws.on('close', (code) => resolve(code));
+        ws.on('message', (raw) => {
+          const msg = JSON.parse(raw.toString());
+          if (msg.type === 'challenge')
+            ws.send(
+              JSON.stringify({
+                type: 'hello',
+                protocol: 2,
+                deviceId: null,
+                register: { kind: 'runner', name: 'laptop', boxPub: 'x', signPub: 'y', pairCode },
+                token: null,
+                sig: null,
+                cursors: {},
+              }),
+            );
+          if (msg.type === 'welcome') {
+            expect(msg.token).toBeTruthy();
+            expect(msg.approved).toBe(false);
+            ws.close(1000);
+          }
+        });
+      });
+    expect(await hello('NOPE-NOPE')).toBe(4004);
   });
 
   it('signs out', async () => {

@@ -186,10 +186,13 @@ const CONFIDENCE: Record<LedgerEntry['source'], LedgerEntry['confidence']> = {
  */
 export function extractKeys(text: string): string[] {
   const out = new Set<string>();
-  for (const m of text.matchAll(/@([a-z0-9][a-z0-9_-]{0,31})/gi)) out.add(`@${m[1]!.toLowerCase()}`);
+  for (const m of text.matchAll(/@([a-z0-9][a-z0-9_-]{0,31})/gi))
+    out.add(`@${m[1]!.toLowerCase()}`);
   for (const m of text.matchAll(/#([a-z0-9][a-z0-9-]{1,60})/gi)) out.add(`#${m[1]!.toLowerCase()}`);
-  for (const m of text.matchAll(/\b[\w.-]+\/[\w./-]+\.[a-z0-9]{1,5}\b/gi)) out.add(m[0].toLowerCase());
-  for (const m of text.matchAll(/\b[A-Z]{1,5}-?\d{2,8}\b/g)) out.add(m[0].replace('-', '').toLowerCase());
+  for (const m of text.matchAll(/\b[\w.-]+\/[\w./-]+\.[a-z0-9]{1,5}\b/gi))
+    out.add(m[0].toLowerCase());
+  for (const m of text.matchAll(/\b[A-Z]{1,5}-?\d{2,8}\b/g))
+    out.add(m[0].replace('-', '').toLowerCase());
   return [...out];
 }
 
@@ -958,7 +961,9 @@ export class Store {
       sourceMessageIds: input.sourceMessageIds ?? [],
       proposedBy: input.proposedBy,
       decidedBy: input.decidedBy ?? null,
-      keys: [...new Set([...(input.keys ?? []), ...extractKeys(`${input.title}\n${input.body ?? ''}`)])].slice(0, 30),
+      keys: [
+        ...new Set([...(input.keys ?? []), ...extractKeys(`${input.title}\n${input.body ?? ''}`)]),
+      ].slice(0, 30),
       source,
       confidence: input.confidence ?? CONFIDENCE[source],
       supersedes: input.supersedes ?? null,
@@ -1014,11 +1019,19 @@ export class Store {
 
   saveReportDraft(threadId: string, body: string, report: unknown): void {
     const row = { threadId, body, report, updatedAt: Date.now() };
-    this.db.insert(t.reportDrafts).values(row).onConflictDoUpdate({ target: t.reportDrafts.threadId, set: row }).run();
+    this.db
+      .insert(t.reportDrafts)
+      .values(row)
+      .onConflictDoUpdate({ target: t.reportDrafts.threadId, set: row })
+      .run();
   }
 
   reportDraft(threadId: string): { taskStatus?: { id: string; status: string }[] } | null {
-    const r = this.db.select().from(t.reportDrafts).where(eq(t.reportDrafts.threadId, threadId)).get();
+    const r = this.db
+      .select()
+      .from(t.reportDrafts)
+      .where(eq(t.reportDrafts.threadId, threadId))
+      .get();
     return (r?.report as { taskStatus?: { id: string; status: string }[] } | null) ?? null;
   }
 
@@ -1034,7 +1047,11 @@ export class Store {
       .set({ status: 'superseded', validUntil: now, updatedAt: now })
       .where(eq(t.ledgerEntries.id, oldId))
       .run();
-    this.db.update(t.ledgerEntries).set({ supersedes: oldId }).where(eq(t.ledgerEntries.id, newId)).run();
+    this.db
+      .update(t.ledgerEntries)
+      .set({ supersedes: oldId })
+      .where(eq(t.ledgerEntries.id, newId))
+      .run();
   }
 
   entriesForPlanTask(threadId: string, planTaskId: string): LedgerEntry[] {
@@ -1435,14 +1452,30 @@ export class Store {
   upsertRoom(r: RoomMeta, name: string): void {
     this.db
       .insert(t.rooms)
-      .values({ id: r.id, name, ownerId: r.ownerId, settings: r.settings, epoch: r.epoch, createdAt: r.createdAt })
-      .onConflictDoUpdate({ target: t.rooms.id, set: { name, settings: r.settings, epoch: r.epoch, ownerId: r.ownerId } })
+      .values({
+        id: r.id,
+        name,
+        ownerId: r.ownerId,
+        settings: r.settings,
+        epoch: r.epoch,
+        createdAt: r.createdAt,
+      })
+      .onConflictDoUpdate({
+        target: t.rooms.id,
+        set: { name, settings: r.settings, epoch: r.epoch, ownerId: r.ownerId },
+      })
       .run();
     this.db.delete(t.roomMembers).where(eq(t.roomMembers.roomId, r.id)).run();
     for (const m of r.members)
       this.db
         .insert(t.roomMembers)
-        .values({ roomId: r.id, userId: m.userId, role: m.role, joinSeq: m.joinSeq, joinedAt: m.joinedAt })
+        .values({
+          roomId: r.id,
+          userId: m.userId,
+          role: m.role,
+          joinSeq: m.joinSeq,
+          joinedAt: m.joinedAt,
+        })
         .run();
     for (const [i, agentId] of r.agentIds.entries())
       this.db
@@ -1491,28 +1524,52 @@ export class Store {
       .run();
     this.db.delete(t.threadMembers).where(eq(t.threadMembers.threadId, m.id)).run();
     const members = [
-      ...m.memberUserIds.map((memberId) => ({ threadId: m.id, memberKind: 'user' as const, memberId })),
-      ...m.memberAgentIds.map((memberId) => ({ threadId: m.id, memberKind: 'agent' as const, memberId })),
+      ...m.memberUserIds.map((memberId) => ({
+        threadId: m.id,
+        memberKind: 'user' as const,
+        memberId,
+      })),
+      ...m.memberAgentIds.map((memberId) => ({
+        threadId: m.id,
+        memberKind: 'agent' as const,
+        memberId,
+      })),
     ];
     if (members.length) this.db.insert(t.threadMembers).values(members).onConflictDoNothing().run();
   }
 
   upsertAgent(a: AgentMeta, roomId?: string): void {
-    const priv = this.db.select().from(t.agentPrivate).where(eq(t.agentPrivate.agentId, a.id)).get();
+    const priv = this.db
+      .select()
+      .from(t.agentPrivate)
+      .where(eq(t.agentPrivate.agentId, a.id))
+      .get();
     const row = {
       ...a,
       workspaceLabel: priv?.workspaceLabel ?? null,
       instructions: priv?.instructions ?? '',
       system: false,
     };
-    this.db.insert(t.agents).values(row).onConflictDoUpdate({ target: t.agents.id, set: row }).run();
+    this.db
+      .insert(t.agents)
+      .values(row)
+      .onConflictDoUpdate({ target: t.agents.id, set: row })
+      .run();
     if (roomId)
-      this.db.insert(t.roomAgents).values({ roomId, agentId: a.id, addedAt: Date.now() }).onConflictDoNothing().run();
+      this.db
+        .insert(t.roomAgents)
+        .values({ roomId, agentId: a.id, addedAt: Date.now() })
+        .onConflictDoNothing()
+        .run();
   }
 
   /** Your own agent's instructions and folder label, from your own stream. */
   refreshAgentPrivate(agentId: string): Agent | null {
-    const priv = this.db.select().from(t.agentPrivate).where(eq(t.agentPrivate.agentId, agentId)).get();
+    const priv = this.db
+      .select()
+      .from(t.agentPrivate)
+      .where(eq(t.agentPrivate.agentId, agentId))
+      .get();
     if (!priv) return this.agent(agentId);
     this.db
       .update(t.agents)
@@ -1523,7 +1580,9 @@ export class Store {
   }
 
   agentPrivate(agentId: string) {
-    return this.db.select().from(t.agentPrivate).where(eq(t.agentPrivate.agentId, agentId)).get() ?? null;
+    return (
+      this.db.select().from(t.agentPrivate).where(eq(t.agentPrivate.agentId, agentId)).get() ?? null
+    );
   }
 
   upsertRun(r: Run): RunRecord {

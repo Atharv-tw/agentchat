@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { parseTemplate, Templates } from '@agentchat/core';
 import { DatabaseSync } from 'node:sqlite';
+import { parseTemplate, Templates } from '@agentchat/core';
 import type { DriverStatement, SqliteDriver } from './db';
 
 /** The local database on Node's built-in SQLite: no native module to install. */
@@ -9,8 +9,12 @@ export function nodeDriver(path: string): SqliteDriver {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   if (path !== ':memory:') db.exec('PRAGMA journal_mode = WAL');
-  const cache = new Map<string, { obj: ReturnType<DatabaseSync['prepare']>; arr: ReturnType<DatabaseSync['prepare']> }>();
-  const norm = (p: unknown[]) => p.map((v) => (typeof v === 'boolean' ? (v ? 1 : 0) : v)) as never[];
+  const cache = new Map<
+    string,
+    { obj: ReturnType<DatabaseSync['prepare']>; arr: ReturnType<DatabaseSync['prepare']> }
+  >();
+  const norm = (p: unknown[]) =>
+    p.map((v) => (typeof v === 'boolean' ? (v ? 1 : 0) : v)) as never[];
   return {
     exec: (sql) => db.exec(sql),
     prepare(sql): DriverStatement {

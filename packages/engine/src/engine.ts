@@ -3,8 +3,8 @@ import {
   certifyDevice,
   decrypt,
   digest,
-  encrypt,
   type EventHeader,
+  encrypt,
   openEvent,
   randomId,
   ready,
@@ -39,7 +39,7 @@ import type {
 } from '@agentchat/protocol';
 import { roomScope, threadScope, userScope, userStream } from '@agentchat/protocol';
 import { eq } from 'drizzle-orm';
-import type { HubApi, RunsPort, RunSpec } from './api';
+import type { HubApi, RunSpec, RunsPort } from './api';
 import { type Db, REPLICATED } from './db';
 import * as t from './db/schema';
 import { newId } from './ids';
@@ -66,36 +66,59 @@ export type EngineOptions = {
 };
 
 /** Text for the hub's notices; the hub sends only a code and ids. */
-function noticeText(store: Store, code: string, args: Record<string, string | number>): { body: string; card: Card | null } {
+function noticeText(
+  store: Store,
+  code: string,
+  args: Record<string, string | number>,
+): { body: string; card: Card | null } {
   const agent = typeof args.agentId === 'string' ? store.agent(args.agentId) : null;
   const name = agent?.name ?? 'An agent';
   switch (code) {
     case 'joined':
-      return { body: `${store.user(String(args.userId))?.displayName ?? 'Someone'} joined the room.`, card: null };
+      return {
+        body: `${store.user(String(args.userId))?.displayName ?? 'Someone'} joined the room.`,
+        card: null,
+      };
     case 'call_refused':
       return { body: String(args.reason ?? `${name} can't take that call.`), card: null };
     case 'run_expired':
-      return { body: `${name} was asleep and missed a call. Ask again when it is awake.`, card: null };
+      return {
+        body: `${name} was asleep and missed a call. Ask again when it is awake.`,
+        card: null,
+      };
     case 'run_stopped':
       return { body: `${name} was stopped.`, card: null };
     case 'run_failed':
       return {
         body: `${name} couldn't finish.`,
-        card: agent ? { kind: 'run_error', agentId: agent.id, error: 'Its owner’s computer went offline.' } : null,
+        card: agent
+          ? { kind: 'run_error', agentId: agent.id, error: 'Its owner’s computer went offline.' }
+          : null,
       };
     case 'devices_reset':
-      return { body: `${store.user(String(args.userId))?.displayName ?? 'Someone'} reset their devices.`, card: null };
+      return {
+        body: `${store.user(String(args.userId))?.displayName ?? 'Someone'} reset their devices.`,
+        card: null,
+      };
     default:
       return { body: code, card: null };
   }
 }
 
 /** Which key reads a thread: the room's, or its own when it is private. */
-export const scopeOf = (thread: { id: string; roomId: string; kind: string; visibility: string }) =>
-  thread.kind === 'dm' || thread.visibility === 'private' ? threadScope(thread.id) : roomScope(thread.roomId);
+export const scopeOf = (thread: {
+  id: string;
+  roomId: string;
+  kind: string;
+  visibility: string;
+}) =>
+  thread.kind === 'dm' || thread.visibility === 'private'
+    ? threadScope(thread.id)
+    : roomScope(thread.roomId);
 
 /** Encrypted metadata (room names, thread titles) carries the epoch of the key it used. */
-const sealMeta = (key: string, epoch: number, text: string, aad: string) => `${epoch}~${encrypt(key, text, aad)}`;
+const sealMeta = (key: string, epoch: number, text: string, aad: string) =>
+  `${epoch}~${encrypt(key, text, aad)}`;
 
 /**
  * Agentchat on one device. It keeps this person's copy of their rooms in a local database,
@@ -123,9 +146,14 @@ export class Engine implements HubApi {
   onLease: ((roomId: string) => void) | null = null;
   onReady: (() => void) | null = null;
   onDevicePending: ((d: DeviceInfo) => void) | null = null;
+  onDelegationMeta: ((d: DelegationMeta) => void) | null = null;
+  onMeta: ((change: MetaChange) => void) | null = null;
 
   private readonly users = new Map<string, PublicUser>();
-  private readonly presence = new Map<string, { agents: AgentPresence[]; humans: HumanPresence[] }>();
+  private readonly presence = new Map<
+    string,
+    { agents: AgentPresence[]; humans: HumanPresence[] }
+  >();
   private readonly devicesOnline = new Map<string, DeviceInfo>();
   private readonly streamLocks = new Map<string, Promise<void>>();
   private readonly blocked = new Set<string>();
@@ -136,7 +164,10 @@ export class Engine implements HubApi {
   private readonly approvalsRaw = new Map<string, ApprovalMeta>();
   /** Things a command asked for that go to the hub once its changes are accepted. */
   private deferred: DeviceRequest[] = [];
-  private view: { roomId: string | null; threadId: string | null } = { roomId: null, threadId: null };
+  private view: { roomId: string | null; threadId: string | null } = {
+    roomId: null,
+    threadId: null,
+  };
   private uiOpen = false;
   private ackTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly log: (line: string) => void;
@@ -152,7 +183,10 @@ export class Engine implements HubApi {
       onClose: (code, reason) => {
         this.approved = false;
         this.emit({ type: 'error', message: '' });
-        this.statusChanged(code === 4001 ? 'signed-out' : code === 4004 ? 'bad-code' : 'connecting', reason);
+        this.statusChanged(
+          code === 4001 ? 'signed-out' : code === 4004 ? 'bad-code' : 'connecting',
+          reason,
+        );
       },
       onPush: (msg) => void this.onPush(msg),
     });
@@ -180,7 +214,12 @@ export class Engine implements HubApi {
   // ---------------------------------------------------------------------------------------------
 
   private statusChanged(state: string, detail = ''): void {
-    this.emit({ type: 'device.state', state, detail, canSelfApprove: this.canSelfApprove } as never);
+    this.emit({
+      type: 'device.state',
+      state,
+      detail,
+      canSelfApprove: this.canSelfApprove,
+    } as never);
   }
 
   private async onPush(msg: HubPush): Promise<void> {
@@ -263,11 +302,19 @@ export class Engine implements HubApi {
         return;
       case 'stream.frame': {
         const thread = this.store.thread(msg.threadId);
-        const key = thread ? this.keys.key(scopeOf(thread), this.scopeEpoch(scopeOf(thread))) : null;
+        const key = thread
+          ? this.keys.key(scopeOf(thread), this.scopeEpoch(scopeOf(thread)))
+          : null;
         if (!thread || !key) return;
         try {
           const text = decrypt(key, msg.ct, `agentchat/frame/v1\n${msg.runId}`);
-          this.emit({ type: 'message.stream', runId: msg.runId, threadId: msg.threadId, agentId: msg.agentId, text });
+          this.emit({
+            type: 'message.stream',
+            runId: msg.runId,
+            threadId: msg.threadId,
+            agentId: msg.agentId,
+            text,
+          });
         } catch {}
         return;
       }
@@ -280,6 +327,7 @@ export class Engine implements HubApi {
       case 'delegation':
         this.hubDelegations.set(msg.delegation.id, msg.delegation);
         this.mergeDelegation(msg.delegation);
+        this.onDelegationMeta?.(msg.delegation);
         return;
       case 'presence':
         this.presence.set(msg.roomId, { agents: msg.agents, humans: msg.humans });
@@ -299,11 +347,17 @@ export class Engine implements HubApi {
 
   private async welcome(msg: Extract<HubPush, { type: 'welcome' }>): Promise<void> {
     const id = this.keys.identity();
-    this.keys.saveIdentity({ ...id, deviceId: msg.deviceId, userId: msg.me.id, token: msg.token ?? id.token });
+    this.keys.saveIdentity({
+      ...id,
+      deviceId: msg.deviceId,
+      userId: msg.me.id,
+      token: msg.token ?? id.token,
+    });
     this.me = msg.me;
     this.approved = msg.approved;
     this.canSelfApprove = msg.canSelfApprove;
-    if (!this.templates) this.templates = (await import('@agentchat/core')).Templates.fromMeta(msg.templates);
+    if (!this.templates)
+      this.templates = (await import('@agentchat/core')).Templates.fromMeta(msg.templates);
     this.templateList = msg.templates;
     for (const u of msg.users) this.saveUser(u);
     this.saveDevices(msg.devices);
@@ -321,10 +375,20 @@ export class Engine implements HubApi {
       if (this.canSelfApprove) {
         // The person's first device: it vouches for itself.
         const cert = certifyDevice(
-          { deviceId: msg.deviceId, userId: msg.me.id, boxPub: id.keys.boxPub, signPub: id.keys.signPub },
+          {
+            deviceId: msg.deviceId,
+            userId: msg.me.id,
+            boxPub: id.keys.boxPub,
+            signPub: id.keys.signPub,
+          },
           { deviceId: msg.deviceId, signSec: id.keys.signSec },
         );
-        await this.link.request({ type: 'device.approve', deviceId: msg.deviceId, sig: cert.sig, envelopes: [] });
+        await this.link.request({
+          type: 'device.approve',
+          deviceId: msg.deviceId,
+          sig: cert.sig,
+          envelopes: [],
+        });
         return; // the hub sends a fresh welcome
       }
       this.statusChanged('pending');
@@ -371,7 +435,7 @@ export class Engine implements HubApi {
       if (p.humans.some((h) => h.userId === this.me!.id && h.bridgeOnline)) online = true;
     const runners = this.myDevices().filter((d) => d.kind === 'runner');
     const runtimes: RuntimeStatus[] = runners.flatMap((d) => d.runtimes);
-    this.emit({ type: 'bridge.status', online: online || (this.opts.kind === 'runner'), runtimes });
+    this.emit({ type: 'bridge.status', online: online || this.opts.kind === 'runner', runtimes });
   }
 
   // -- rooms and threads from the hub -----------------------------------------------------------
@@ -402,7 +466,8 @@ export class Engine implements HubApi {
 
   private saveThread(th: ThreadMeta): void {
     this.threadMetas.set(th.id, th);
-    const title = this.openMeta(scopeOf(th), th.metaCt, `agentchat/thread/v1\n${th.id}`) ?? 'Locked';
+    const title =
+      this.openMeta(scopeOf(th), th.metaCt, `agentchat/thread/v1\n${th.id}`) ?? 'Locked';
     this.store.upsertThread(th, title);
   }
 
@@ -418,7 +483,8 @@ export class Engine implements HubApi {
   }
 
   scopeEpoch(scope: string): number {
-    if (scope.startsWith('room:')) return this.store.room(scope.slice(5)) ? this.roomMetas.get(scope.slice(5))?.epoch ?? 1 : 1;
+    if (scope.startsWith('room:'))
+      return this.store.room(scope.slice(5)) ? (this.roomMetas.get(scope.slice(5))?.epoch ?? 1) : 1;
     if (scope.startsWith('thread:')) return this.threadMetas.get(scope.slice(7))?.epoch ?? 1;
     return 1;
   }
@@ -426,11 +492,18 @@ export class Engine implements HubApi {
   /** Seals every key we hold for a scope to devices that should have it (if we trust them). */
   private async sealFor(scope: string, devices: DeviceInfo[]): Promise<void> {
     this.keys.saveDevices(devices);
-    const ok = devices.filter((d) => this.keys.trusted(d.userId).some((x) => x.deviceId === d.deviceId));
+    const ok = devices.filter((d) =>
+      this.keys.trusted(d.userId).some((x) => x.deviceId === d.deviceId),
+    );
     if (ok.length === 0) return;
     for (const { epoch, key } of this.keys.allKeys(scope)) {
       try {
-        await this.link.request({ type: 'keys.put', scope, epoch, envelopes: this.keys.seal(key, ok) });
+        await this.link.request({
+          type: 'keys.put',
+          scope,
+          epoch,
+          envelopes: this.keys.seal(key, ok),
+        });
       } catch (err) {
         this.log(`[engine] sealing ${scope} failed: ${(err as Error).message}`);
       }
@@ -442,7 +515,9 @@ export class Engine implements HubApi {
   // ---------------------------------------------------------------------------------------------
 
   applied(stream: string): number {
-    return this.db.select().from(t.streams).where(eq(t.streams.stream, stream)).get()?.appliedSeq ?? 0;
+    return (
+      this.db.select().from(t.streams).where(eq(t.streams.stream, stream)).get()?.appliedSeq ?? 0
+    );
   }
 
   private setApplied(stream: string, seq: number): void {
@@ -456,7 +531,9 @@ export class Engine implements HubApi {
   /** Runs one stream's work in order. */
   private serial(stream: string, fn: () => Promise<void>): Promise<void> {
     const prev = this.streamLocks.get(stream) ?? Promise.resolve();
-    const next = prev.then(fn, fn).catch((err) => this.log(`[engine] ${stream}: ${(err as Error).stack ?? err}`));
+    const next = prev
+      .then(fn, fn)
+      .catch((err) => this.log(`[engine] ${stream}: ${(err as Error).stack ?? err}`));
     this.streamLocks.set(stream, next);
     return next;
   }
@@ -464,11 +541,17 @@ export class Engine implements HubApi {
   /** Fetches and applies everything after what this device has. */
   catchUp(stream: string): Promise<void> {
     return this.serial(stream, async () => {
-      if (this.applied(stream) === 0 && !stream.startsWith('user:')) await this.loadSnapshot(stream);
+      if (this.applied(stream) === 0 && !stream.startsWith('user:'))
+        await this.loadSnapshot(stream);
       for (;;) {
         if (this.blocked.has(stream)) return;
         const after = this.applied(stream);
-        const page = await this.link.request<{ events: StreamEvent[]; upto: number; hasMore: boolean; head: number }>({
+        const page = await this.link.request<{
+          events: StreamEvent[];
+          upto: number;
+          hasMore: boolean;
+          head: number;
+        }>({
           type: 'fetch',
           stream,
           afterSeq: after,
@@ -478,7 +561,8 @@ export class Engine implements HubApi {
         for (const e of page.events) {
           if (!this.applyEvent(e)) return;
         }
-        if (!this.blocked.has(stream) && page.upto > this.applied(stream)) this.setApplied(stream, page.upto);
+        if (!this.blocked.has(stream) && page.upto > this.applied(stream))
+          this.setApplied(stream, page.upto);
         if (!page.hasMore) break;
       }
       this.scheduleAck(stream);
@@ -491,7 +575,13 @@ export class Engine implements HubApi {
    * memory snapshot instead of replaying memory the hub has already dropped.
    */
   private async loadSnapshot(roomId: string): Promise<void> {
-    let snap: { uptoSeq: number; epoch: number; ct: string; sig: string; authorDevice: string } | null = null;
+    let snap: {
+      uptoSeq: number;
+      epoch: number;
+      ct: string;
+      sig: string;
+      authorDevice: string;
+    } | null = null;
     try {
       snap = await this.link.request({ type: 'snapshot.get', roomId });
     } catch {
@@ -503,9 +593,16 @@ export class Engine implements HubApi {
     const aad = `agentchat/snapshot/v1\n${roomId}\n${snap.uptoSeq}`;
     if (!key || !author || !verify(author.signPub, `${aad}\n${snap.ct}`, snap.sig)) return;
     try {
-      const body = JSON.parse(decrypt(key, snap.ct, aad)) as { ops: RowOp[]; revs: { id: string; rev: number }[] };
+      const body = JSON.parse(decrypt(key, snap.ct, aad)) as {
+        ops: RowOp[];
+        revs: { id: string; rev: number }[];
+      };
       this.db.transaction(() => {
-        applyOps(this.db, body.ops, body.revs.map((r) => ({ id: r.id, rev: r.rev - 1 })));
+        applyOps(
+          this.db,
+          body.ops,
+          body.revs.map((r) => ({ id: r.id, rev: r.rev - 1 })),
+        );
       });
       this.keys.set(`floor:${roomId}`, String(snap.uptoSeq));
     } catch (err) {
@@ -600,7 +697,8 @@ export class Engine implements HubApi {
     }
     const ops = body.ops.filter((op) => this.allowed(op, e, author));
     const before = new Map<string, boolean>();
-    for (const op of ops) if (op.t === 'messages') before.set(op.k, Boolean(this.store.message(op.k)));
+    for (const op of ops)
+      if (op.t === 'messages') before.set(op.k, Boolean(this.store.message(op.k)));
     for (const op of ops) if (op.t === 'messages' && op.v) op.v.seq = e.seq;
     this.db.transaction(() => {
       applyOps(this.db, ops, e.items);
@@ -614,7 +712,8 @@ export class Engine implements HubApi {
   /** Each op must stay in its event's thread and room, and messages must be by their author. */
   private allowed(op: RowOp, e: StreamEvent, author: { userId: string; kind: string }): boolean {
     if (!REPLICATED[op.t]) return false;
-    if (e.stream.startsWith('user:')) return op.t === 'agent_private' || op.t === 'user_jobs' || op.t === 'run_contexts';
+    if (e.stream.startsWith('user:'))
+      return op.t === 'agent_private' || op.t === 'user_jobs' || op.t === 'run_contexts';
     if (op.t === 'agent_private' || op.t === 'user_jobs' || op.t === 'run_contexts') return false;
     const v = op.v;
     if (!v) return true;
@@ -639,6 +738,11 @@ export class Engine implements HubApi {
   }
 
   private applyMeta(e: StreamEvent, m: MetaChange): void {
+    this.applyMetaChange(e, m);
+    this.onMeta?.(m);
+  }
+
+  private applyMetaChange(e: StreamEvent, m: MetaChange): void {
     switch (m.op) {
       case 'room': {
         this.saveRoom(m.room);
@@ -675,7 +779,8 @@ export class Engine implements HubApi {
         };
         this.db.insert(t.messages).values(row).onConflictDoNothing().run();
         const thread = this.store.thread(m.threadId);
-        if (thread && this.canSee(thread)) this.emit({ type: 'message.new', message: this.store.message(row.id)! }, thread.roomId);
+        if (thread && this.canSee(thread))
+          this.emit({ type: 'message.new', message: this.store.message(row.id)! }, thread.roomId);
         return;
       }
       default:
@@ -692,7 +797,12 @@ export class Engine implements HubApi {
           const m = this.store.message(op.k);
           if (!m) break;
           const roomId = this.store.thread(m.threadId)?.roomId;
-          this.emit(before.get(op.k) ? { type: 'message.update', message: m } : { type: 'message.new', message: m }, roomId);
+          this.emit(
+            before.get(op.k)
+              ? { type: 'message.update', message: m }
+              : { type: 'message.new', message: m },
+            roomId,
+          );
           const clientId = this.sentClientIds.get(m.id);
           if (clientId) {
             this.sentClientIds.delete(m.id);
@@ -708,7 +818,8 @@ export class Engine implements HubApi {
         case 'summaries': {
           const [threadId, chapter] = JSON.parse(op.k) as [string, number];
           const s = this.store.summaries(threadId).find((x) => x.chapter === chapter);
-          if (s) this.emit({ type: 'summary.upsert', summary: s }, this.store.thread(threadId)?.roomId);
+          if (s)
+            this.emit({ type: 'summary.upsert', summary: s }, this.store.thread(threadId)?.roomId);
           break;
         }
         case 'docs': {
@@ -739,8 +850,16 @@ export class Engine implements HubApi {
         }
         case 'report_drafts': {
           const thread = this.store.thread(op.k);
-          if (thread && this.me && (thread.ownerId === this.me.id || thread.memberUserIds.includes(this.me.id)))
-            this.emit({ type: 'report.drafted', threadId: thread.id, body: String(op.v.body ?? '') });
+          if (
+            thread &&
+            this.me &&
+            (thread.ownerId === this.me.id || thread.memberUserIds.includes(this.me.id))
+          )
+            this.emit({
+              type: 'report.drafted',
+              threadId: thread.id,
+              body: String(op.v.body ?? ''),
+            });
           break;
         }
       }
@@ -753,7 +872,10 @@ export class Engine implements HubApi {
     const final = ['done', 'failed', 'expired', 'cancelled', 'declined'];
     if (final.includes(d.status) && !final.includes(local.status)) {
       // The hub ended it (a deadline, a cancel): show that, without rewriting shared memory.
-      this.emit({ type: 'delegation.upsert', delegation: { ...local, status: d.status } }, local.roomId);
+      this.emit(
+        { type: 'delegation.upsert', delegation: { ...local, status: d.status } },
+        local.roomId,
+      );
     }
   }
 
@@ -764,12 +886,24 @@ export class Engine implements HubApi {
     let summary = '';
     if (key) {
       try {
-        const open = JSON.parse(decrypt(key, a.ct, `agentchat/approval/v1\n${a.id}`)) as { tool: string; summary: string };
+        const open = JSON.parse(decrypt(key, a.ct, `agentchat/approval/v1\n${a.id}`)) as {
+          tool: string;
+          summary: string;
+        };
         tool = open.tool;
         summary = open.summary;
       } catch {}
     }
-    const approval = { id: a.id, runId: a.runId, agentId: a.agentId, threadId: a.threadId, tool, summary, status: a.status, createdAt: a.createdAt };
+    const approval = {
+      id: a.id,
+      runId: a.runId,
+      agentId: a.agentId,
+      threadId: a.threadId,
+      tool,
+      summary,
+      status: a.status,
+      createdAt: a.createdAt,
+    };
     this.store.upsertApproval(approval);
     this.emit({ type: 'approval.upsert', approval });
   }
@@ -810,7 +944,10 @@ export class Engine implements HubApi {
    * Runs `fn` against the local copy with capture on, then sends what it changed. Retries on a
    * compare-and-set conflict after catching up. Returns `fn`'s result.
    */
-  async command<T>(fn: () => T, opts: { lease?: { roomId: string; token: number; checkpoint: number } } = {}): Promise<T> {
+  async command<T>(
+    fn: () => T,
+    opts: { lease?: { roomId: string; token: number; checkpoint: number } } = {},
+  ): Promise<T> {
     let lastErr: unknown = null;
     for (let attempt = 0; attempt < 4; attempt++) {
       this.deferred = [];
@@ -829,7 +966,8 @@ export class Engine implements HubApi {
             await this.link.request(req);
           } catch (err) {
             this.log(`[engine] ${req.type} refused: ${(err as Error).message}`);
-            if (req.type === 'run.request') this.emit({ type: 'error', message: (err as Error).message });
+            if (req.type === 'run.request')
+              this.emit({ type: 'error', message: (err as Error).message });
           }
         }
         return cap.result;
@@ -858,7 +996,10 @@ export class Engine implements HubApi {
   }
 
   /** Which stream, thread and key an op belongs to. */
-  private placeOp(op: RowOp, cap: Captured<unknown>): { stream: string; threadId: string | null; scope: string } | null {
+  private placeOp(
+    op: RowOp,
+    cap: Captured<unknown>,
+  ): { stream: string; threadId: string | null; scope: string } | null {
     if (op.t === 'agent_private' || op.t === 'user_jobs' || op.t === 'run_contexts')
       return { stream: userStream(this.me!.id), threadId: null, scope: userScope(this.me!.id) };
     const v = op.v ?? {};
@@ -868,7 +1009,8 @@ export class Engine implements HubApi {
     else if (typeof v.doc_id === 'string') {
       const local = this.store.doc(v.doc_id);
       const fromCap = cap.ops.find((o) => o.t === 'docs' && o.k === v.doc_id)?.v;
-      threadId = local?.threadId ?? (typeof fromCap?.thread_id === 'string' ? fromCap.thread_id : null);
+      threadId =
+        local?.threadId ?? (typeof fromCap?.thread_id === 'string' ? fromCap.thread_id : null);
     } else if (op.t === 'report_drafts') threadId = op.k;
     if (!threadId) return null;
     const local = this.store.thread(threadId);
@@ -877,16 +1019,25 @@ export class Engine implements HubApi {
     return captured ? { stream: captured.roomId, threadId, scope: captured.scope } : null;
   }
 
-  private capturedThread(id: string, cap: Captured<unknown>): { roomId: string; scope: string } | null {
+  private capturedThread(
+    id: string,
+    cap: Captured<unknown>,
+  ): { roomId: string; scope: string } | null {
     const row = cap.meta.find((m) => m.t === 'threads' && m.k === id)?.after;
     return row ? { roomId: String(row.room_id), scope: String(row.scope) } : null;
   }
 
   /** Sends a captured command: new threads first, then the encrypted events, per stream. */
-  private async commit(cap: Captured<unknown>, lease: { roomId: string; token: number; checkpoint: number } | null): Promise<void> {
+  private async commit(
+    cap: Captured<unknown>,
+    lease: { roomId: string; token: number; checkpoint: number } | null,
+  ): Promise<void> {
     await this.commitThreads(cap);
     const byStream = new Map<string, SubmitEvent[]>();
-    const memGroups = new Map<string, { stream: string; threadId: string | null; scope: string; ops: RowOp[] }>();
+    const memGroups = new Map<
+      string,
+      { stream: string; threadId: string | null; scope: string; ops: RowOp[] }
+    >();
     const me = this.keys.identity();
     const add = (stream: string, ev: SubmitEvent) => {
       const list = byStream.get(stream) ?? [];
@@ -918,14 +1069,26 @@ export class Engine implements HubApi {
     }
     for (const g of memGroups.values()) {
       for (let i = 0; i < g.ops.length; i += 150) {
-        add(g.stream, this.seal(g, g.ops.some((o) => o.t === 'messages') ? 'msg' : 'mem', g.ops.slice(i, i + 150), cap, null));
+        add(
+          g.stream,
+          this.seal(
+            g,
+            g.ops.some((o) => o.t === 'messages') ? 'msg' : 'mem',
+            g.ops.slice(i, i + 150),
+            cap,
+            null,
+          ),
+        );
       }
     }
     if (byStream.size === 0 && lease) byStream.set(lease.roomId, []);
     for (const [stream, events] of byStream) {
       for (let i = 0; i < Math.max(events.length, 1); i += 50) {
         const batch = events.slice(i, i + 50);
-        const leaseHere = lease && lease.roomId === stream && i + 50 >= events.length ? { token: lease.token, checkpoint: lease.checkpoint } : null;
+        const leaseHere =
+          lease && lease.roomId === stream && i + 50 >= events.length
+            ? { token: lease.token, checkpoint: lease.checkpoint }
+            : null;
         if (batch.length === 0 && !leaseHere) continue;
         await this.link.request({ type: 'submit', stream, events: batch, lease: leaseHere });
       }
@@ -943,7 +1106,8 @@ export class Engine implements HubApi {
     const id = this.keys.identity();
     const epoch = this.scopeEpoch(place.scope);
     const key = this.keys.key(place.scope, epoch);
-    if (!key) throw new Error('This device has no key for that chat yet. Wait a moment and try again.');
+    if (!key)
+      throw new Error('This device has no key for that chat yet. Wait a moment and try again.');
     const items = ops.map((op) => {
       const iid = itemId(op.t, op.k);
       return { id: iid, rev: cap.revs.get(iid) ?? 0 };
@@ -985,15 +1149,24 @@ export class Engine implements HubApi {
         const roomId = String(row.room_id);
         const isPrivate = row.visibility === 'private' || row.kind === 'dm';
         const scope = isPrivate ? threadScope(id) : roomScope(roomId);
-        const userIds = members.filter((x) => x.after!.thread_id === id && x.after!.member_kind === 'user').map((x) => String(x.after!.member_id));
-        const agentIds = members.filter((x) => x.after!.thread_id === id && x.after!.member_kind === 'agent').map((x) => String(x.after!.member_id));
+        const userIds = members
+          .filter((x) => x.after!.thread_id === id && x.after!.member_kind === 'user')
+          .map((x) => String(x.after!.member_id));
+        const agentIds = members
+          .filter((x) => x.after!.thread_id === id && x.after!.member_kind === 'agent')
+          .map((x) => String(x.after!.member_id));
         let envelopes: { deviceId: string; sealed: string }[] = [];
         if (isPrivate) {
           const key = this.keys.key(scope, 1) ?? this.keys.create(scope, 1);
           envelopes = this.keys.seal(key, this.threadReaderDevices(roomId, row, userIds, agentIds));
         }
         const key = this.keys.key(scope, isPrivate ? 1 : this.scopeEpoch(scope))!;
-        const metaCt = sealMeta(key, isPrivate ? 1 : this.scopeEpoch(scope), String(row.title), `agentchat/thread/v1\n${id}`);
+        const metaCt = sealMeta(
+          key,
+          isPrivate ? 1 : this.scopeEpoch(scope),
+          String(row.title),
+          `agentchat/thread/v1\n${id}`,
+        );
         await this.link.request({
           type: 'thread.create',
           thread: {
@@ -1015,7 +1188,10 @@ export class Engine implements HubApi {
         continue;
       }
       const b = m.before!;
-      const patch: Extract<DeviceRequest, { type: 'thread.update' }> = { type: 'thread.update', threadId: id };
+      const patch: Extract<DeviceRequest, { type: 'thread.update' }> = {
+        type: 'thread.update',
+        threadId: id,
+      };
       let changed = false;
       if (row.status !== b.status) {
         patch.status = row.status as 'active' | 'reported' | 'closed';
@@ -1032,7 +1208,12 @@ export class Engine implements HubApi {
       if (row.title !== b.title) {
         const scope = String(row.scope);
         const epoch = this.scopeEpoch(scope);
-        patch.metaCt = sealMeta(this.keys.key(scope, epoch)!, epoch, String(row.title), `agentchat/thread/v1\n${id}`);
+        patch.metaCt = sealMeta(
+          this.keys.key(scope, epoch)!,
+          epoch,
+          String(row.title),
+          `agentchat/thread/v1\n${id}`,
+        );
         changed = true;
       }
       if (changed) await this.link.request(patch);
@@ -1051,7 +1232,12 @@ export class Engine implements HubApi {
   }
 
   /** Devices that may hold a private thread's key: its people, and its agents' owners' runners. */
-  private threadReaderDevices(roomId: string, row: Record<string, unknown>, userIds: string[], agentIds: string[]) {
+  private threadReaderDevices(
+    roomId: string,
+    row: Record<string, unknown>,
+    userIds: string[],
+    agentIds: string[],
+  ) {
     const room = this.store.room(roomId);
     const people = new Set<string>(userIds);
     if (row.owner_id) people.add(String(row.owner_id));
@@ -1077,7 +1263,13 @@ export class Engine implements HubApi {
   postSystem(threadId: string, text: string, card?: Card): Message | null {
     const thread = this.store.thread(threadId);
     if (!thread) return null;
-    return this.store.addMessage({ threadId, authorKind: 'system', authorId: null, body: text, card: card ?? null });
+    return this.store.addMessage({
+      threadId,
+      authorKind: 'system',
+      authorId: null,
+      body: text,
+      card: card ?? null,
+    });
   }
 
   /** Inside a command these do nothing: everyone learns of changes when they apply. */
@@ -1088,9 +1280,12 @@ export class Engine implements HubApi {
   }
 
   bridgeRuntimes(userId: string): RuntimeStatus[] | null {
-    const runners = [...this.devicesOnline.values()].filter((d) => d.userId === userId && d.kind === 'runner' && !d.revokedAt);
+    const runners = [...this.devicesOnline.values()].filter(
+      (d) => d.userId === userId && d.kind === 'runner' && !d.revokedAt,
+    );
     let online = false;
-    for (const p of this.presence.values()) if (p.humans.some((h) => h.userId === userId && h.bridgeOnline)) online = true;
+    for (const p of this.presence.values())
+      if (p.humans.some((h) => h.userId === userId && h.bridgeOnline)) online = true;
     if (!online && !(this.opts.kind === 'runner' && userId === this.me?.id)) return null;
     return runners.flatMap((d) => d.runtimes);
   }
@@ -1144,14 +1339,18 @@ export class Engine implements HubApi {
       },
       capReason: () => null,
       activeRunId: (agentId) => {
-        const p = [...this.presence.values()].flatMap((x) => x.agents).find((a) => a.agentId === agentId);
+        const p = [...this.presence.values()]
+          .flatMap((x) => x.agents)
+          .find((a) => a.agentId === agentId);
         return p?.runId ?? null;
       },
       childrenDone: (runId) => {
         void this.link.request({ type: 'run.update', runId, status: 'running' }).catch(() => {});
       },
       waitForChildren: (runId) => {
-        void this.link.request({ type: 'run.update', runId, status: 'waiting_children' }).catch(() => {});
+        void this.link
+          .request({ type: 'run.update', runId, status: 'waiting_children' })
+          .catch(() => {});
       },
       stopRun: (runId) => {
         if (runId === 'pending') return;
@@ -1209,7 +1408,9 @@ export class Engine implements HubApi {
     if (!this.me) return [];
     return this.store
       .roomsFor(this.me.id)
-      .flatMap((room) => this.store.threadsForRoom(room.id).filter((th) => canSeeThread(th, this.me!.id, room)));
+      .flatMap((room) =>
+        this.store.threadsForRoom(room.id).filter((th) => canSeeThread(th, this.me!.id, room)),
+      );
   }
 
   sendSnapshot(roomId: string): void {
@@ -1225,14 +1426,21 @@ export class Engine implements HubApi {
       threads,
       messages: threads.flatMap((th) => this.store.messages(th.id, th.kind === 'main' ? 100 : 50)),
       agents: this.store.agentsEverInRoom(room.id),
-      runs: this.store.liveRuns().filter((r) => room.agentIds.includes(r.agentId)).map((r) => this.publicRun(r)),
+      runs: this.store
+        .liveRuns()
+        .filter((r) => room.agentIds.includes(r.agentId))
+        .map((r) => this.publicRun(r)),
       agentPresence: p.agents,
       humanPresence: p.humans,
-      approvals: this.store.pendingApprovalsForOwner(me).filter((a) => room.agentIds.includes(a.agentId)),
+      approvals: this.store
+        .pendingApprovalsForOwner(me)
+        .filter((a) => room.agentIds.includes(a.agentId)),
       ledger: this.store.roomEntries(room.id).filter((e) => visible.has(e.threadId)),
       summaries: this.store.roomSummaries(room.id).filter((s) => visible.has(s.threadId)),
       docs: this.store.docsForRoom(room.id).filter((d) => visible.has(d.threadId)),
-      delegations: this.store.delegationsForRoom(room.id).filter((d) => visible.has(d.parentThreadId)),
+      delegations: this.store
+        .delegationsForRoom(room.id)
+        .filter((d) => visible.has(d.parentThreadId)),
     });
   }
 
@@ -1269,30 +1477,63 @@ export class Engine implements HubApi {
     const epoch = this.scopeEpoch(roomScope(roomId));
     const key = this.keys.key(roomScope(roomId), epoch);
     if (!key) throw new Error('No key for that chat yet.');
-    await this.link.request({ type: 'room.rename', roomId, metaCt: sealMeta(key, epoch, name, `agentchat/room/v1\n${roomId}`) });
+    await this.link.request({
+      type: 'room.rename',
+      roomId,
+      metaCt: sealMeta(key, epoch, name, `agentchat/room/v1\n${roomId}`),
+    });
   }
 
   /** A new epoch for a scope, sealed to everyone still allowed: after someone leaves. */
   async rotate(scope: string): Promise<void> {
-    const { devices } = await this.link.request<{ devices: DeviceInfo[] }>({ type: 'keys.rotate', scope, epoch: 0 });
+    const { devices } = await this.link.request<{ devices: DeviceInfo[] }>({
+      type: 'keys.rotate',
+      scope,
+      epoch: 0,
+    });
     this.keys.saveDevices(devices);
     const next = this.scopeEpoch(scope) + 1;
     const key = this.keys.create(scope, next);
-    const trusted = devices.filter((d) => this.keys.trusted(d.userId).some((x) => x.deviceId === d.deviceId));
-    await this.link.request({ type: 'keys.put', scope, epoch: next, envelopes: this.keys.seal(key, trusted) });
+    const trusted = devices.filter((d) =>
+      this.keys.trusted(d.userId).some((x) => x.deviceId === d.deviceId),
+    );
+    await this.link.request({
+      type: 'keys.put',
+      scope,
+      epoch: next,
+      envelopes: this.keys.seal(key, trusted),
+    });
   }
 
   /** Approves another device of mine: signs it and hands it every key I hold. */
   async approveDevice(device: DeviceInfo): Promise<void> {
     const id = this.keys.identity();
     const cert = certifyDevice(
-      { deviceId: device.deviceId, userId: device.userId, boxPub: device.boxPub, signPub: device.signPub },
+      {
+        deviceId: device.deviceId,
+        userId: device.userId,
+        boxPub: device.boxPub,
+        signPub: device.signPub,
+      },
       { deviceId: id.deviceId!, signSec: id.keys.signSec },
     );
-    const envelopes = this.keys.scopes().flatMap((scope) =>
-      this.keys.allKeys(scope).map(({ epoch, key }) => ({ scope, epoch, sealed: this.keys.seal(key, [device])[0]!.sealed })),
-    );
-    await this.link.request({ type: 'device.approve', deviceId: device.deviceId, sig: cert.sig, envelopes });
+    const envelopes = this.keys
+      .scopes()
+      .flatMap((scope) =>
+        this.keys
+          .allKeys(scope)
+          .map(({ epoch, key }) => ({
+            scope,
+            epoch,
+            sealed: this.keys.seal(key, [device])[0]!.sealed,
+          })),
+      );
+    await this.link.request({
+      type: 'device.approve',
+      deviceId: device.deviceId,
+      sig: cert.sig,
+      envelopes,
+    });
   }
 
   /** Seals text for one stream frame (live agent text), with the thread's key. */
@@ -1316,7 +1557,12 @@ export class Engine implements HubApi {
     const scope = userScope(this.me.id);
     if (this.keys.key(scope, 1)) return;
     const key = this.keys.create(scope, 1);
-    await this.link.request({ type: 'keys.put', scope, epoch: 1, envelopes: this.keys.seal(key, this.keys.trusted(this.me.id)) });
+    await this.link.request({
+      type: 'keys.put',
+      scope,
+      epoch: 1,
+      envelopes: this.keys.seal(key, this.keys.trusted(this.me.id)),
+    });
   }
 
   hubDelegation(id: string): DelegationMeta | null {

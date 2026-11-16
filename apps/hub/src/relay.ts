@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { canCall, minPolicy, type Templates } from '@agentchat/core';
+import { agentState, canCall, minPolicy, type Templates } from '@agentchat/core';
 import { ready, verify } from '@agentchat/crypto';
 import {
   type AgentMeta,
@@ -19,7 +19,6 @@ import {
   userScope,
   userStream,
 } from '@agentchat/protocol';
-import { agentState } from '@agentchat/core';
 import type { WebSocket } from 'ws';
 import { asRoom, asThread, canRead, canWrite, readers } from './access';
 import { hashToken, newId, newToken } from './ids';
@@ -45,6 +44,14 @@ const RETAIN_MS = 30 * 24 * 60 * 60_000;
 const PAIR_TTL_MS = 15 * 60_000;
 const HEARTBEAT_MS = 60_000;
 const SCRIBE_THREADS = new Set(['main', 'branch']);
+
+/** A request the hub turns down, with the reason shown to the person. */
+class Refusal {
+  constructor(
+    readonly error: string,
+    readonly conflicts: { id: string; rev: number }[] = [],
+  ) {}
+}
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
@@ -95,7 +102,8 @@ export class Relay implements RunPort {
 
   private allRoomIds(): string[] {
     const ids = new Set<string>();
-    for (const c of this.conns) if (c.userId) for (const r of this.store.roomsFor(c.userId)) ids.add(r.id);
+    for (const c of this.conns)
+      if (c.userId) for (const r of this.store.roomsFor(c.userId)) ids.add(r.id);
     return [...ids];
   }
 
@@ -159,15 +167,24 @@ export class Relay implements RunPort {
     const reqId = typeof obj.reqId === 'number' ? obj.reqId : 0;
     const parsed = DeviceRequest.safeParse(data);
     if (!parsed.success) {
-      this.send(conn, { type: 'res', reqId, ok: false, error: `Bad request: ${parsed.error.message.slice(0, 300)}` });
+      this.send(conn, {
+        type: 'res',
+        reqId,
+        ok: false,
+        error: `Bad request: ${parsed.error.message.slice(0, 300)}`,
+      });
       return;
     }
     try {
       const out = this.handle(conn, parsed.data);
-      if (out && typeof out === 'object' && 'error' in out) {
-        const bad = out as { error: string; conflicts?: { id: string; rev: number }[] };
-        this.send(conn, { type: 'res', reqId, ok: false, error: bad.error, conflicts: bad.conflicts });
-      }
+      if (out instanceof Refusal)
+        this.send(conn, {
+          type: 'res',
+          reqId,
+          ok: false,
+          error: out.error,
+          conflicts: out.conflicts,
+        });
       else this.send(conn, { type: 'res', reqId, ok: true, result: out ?? null });
     } catch (err) {
       console.error('[hub] request failed', parsed.data.type, err);
@@ -181,7 +198,13 @@ export class Relay implements RunPort {
     let token: string | null = null;
     if (hello.deviceId) {
       device = this.store.device(hello.deviceId);
-      const tokenOk = device?.kind === 'runner' ? Boolean(hello.token && this.store.deviceByToken(hashToken(hello.token))?.deviceId === device.deviceId) : true;
+      const tokenOk =
+        device?.kind === 'runner'
+          ? Boolean(
+              hello.token &&
+                this.store.deviceByToken(hashToken(hello.token))?.deviceId === device.deviceId,
+            )
+          : true;
       const userOk = device?.kind === 'browser' ? device.userId === auth.userId : true;
       if (
         !device ||
@@ -225,7 +248,8 @@ export class Relay implements RunPort {
       // A later device waits for one of its person's devices to approve it.
       if (pairedBy) this.sendToDevice(pairedBy, { type: 'device.pending', device });
       else if (!this.opts.dev && !this.canSelfApprove(userId, device.deviceId))
-        for (const c of this.connsOf(userId)) if (c.approved) this.send(c, { type: 'device.pending', device });
+        for (const c of this.connsOf(userId))
+          if (c.approved) this.send(c, { type: 'device.pending', device });
     } else {
       conn.ws.close(4002, 'hello needs a device');
       return;
@@ -238,6 +262,8 @@ export class Relay implements RunPort {
     this.welcome(conn, token);
     this.devicesChanged(device.userId);
     if (conn.kind === 'runner') this.runs.pumpOwner(device.userId);
+    if (conn.approved) this.offerKeys(conn);
+    this.askForKeysFor(device);
   }
 
   /** A person's first device signs its own certificate; any later one needs an approval. */
@@ -251,7 +277,9 @@ export class Relay implements RunPort {
     const userId = conn.userId!;
     const me = this.store.user(userId)!;
     const rooms = this.store.roomsFor(userId);
-    const threads = rooms.flatMap((r) => this.store.threadsForRoom(r.id).filter((t) => this.readable(conn, t, r)));
+    const threads = rooms.flatMap((r) =>
+      this.store.threadsForRoom(r.id).filter((t) => this.readable(conn, t, r)),
+    );
     const agentIds = new Set<string>();
     const agents: AgentMeta[] = [];
     for (const r of rooms)
@@ -265,10 +293,17 @@ export class Relay implements RunPort {
         agentIds.add(a.id);
         agents.push(a);
       }
-    const peopleIds = new Set<string>([userId, ...rooms.flatMap((r) => r.members.map((m) => m.userId))]);
-    const heads: Record<string, number> = { [userStream(userId)]: this.store.headSeq(userStream(userId)) };
+    const peopleIds = new Set<string>([
+      userId,
+      ...rooms.flatMap((r) => r.members.map((m) => m.userId)),
+    ]);
+    const heads: Record<string, number> = {
+      [userStream(userId)]: this.store.headSeq(userStream(userId)),
+    };
     for (const r of rooms) heads[r.id] = this.store.headSeq(r.id);
-    const live = this.store.liveRuns().filter((run) => rooms.some((r) => r.agentIds.includes(run.agentId)));
+    const live = this.store
+      .liveRuns()
+      .filter((run) => rooms.some((r) => r.agentIds.includes(run.agentId)));
     this.send(conn, {
       type: 'welcome',
       deviceId: conn.deviceId!,
@@ -299,23 +334,29 @@ export class Relay implements RunPort {
     const me = conn.userId!;
     const deviceId = conn.deviceId!;
     if (!conn.approved && !['device.approve', 'view'].includes(req.type))
-      return { error: 'This device has not been approved yet.' };
+      return new Refusal('This device has not been approved yet.');
     switch (req.type) {
       case 'submit':
         return this.submit(conn, req);
       case 'ack':
-        if (!this.canStream(conn, req.stream)) return { error: 'not yours' };
+        if (!this.canStream(conn, req.stream)) return new Refusal('not yours');
         this.store.ack(deviceId, req.stream, req.seq);
         return null;
       case 'fetch': {
-        if (!this.canStream(conn, req.stream)) return { error: 'not yours' };
+        if (!this.canStream(conn, req.stream)) return new Refusal('not yours');
         const raw = this.store.eventsAfter(req.stream, req.afterSeq, req.limit);
         const events = raw.filter((e) => this.deliverable(conn, e));
         const last = raw.at(-1)?.seq ?? req.afterSeq;
-        return { events, upto: last, hasMore: raw.length === req.limit, head: this.store.headSeq(req.stream) };
+        return {
+          events,
+          upto: last,
+          hasMore: raw.length === req.limit,
+          head: this.store.headSeq(req.stream),
+        };
       }
       case 'room.create': {
-        if (this.store.room(req.id) || this.store.thread(req.mainThread.id)) return { error: 'id taken' };
+        if (this.store.room(req.id) || this.store.thread(req.mainThread.id))
+          return new Refusal('id taken');
         const room = this.store.createRoom({
           id: req.id,
           ownerId: me,
@@ -323,16 +364,24 @@ export class Relay implements RunPort {
           mainThreadId: req.mainThread.id,
           mainMetaCt: req.mainThread.metaCt,
         });
-        this.store.putEnvelopes(roomScope(room.id), 1, deviceId, this.ownDevicesOnly(me, req.envelopes));
+        this.store.putEnvelopes(
+          roomScope(room.id),
+          1,
+          deviceId,
+          this.ownDevicesOnly(me, req.envelopes),
+        );
         this.meta(room.id, null, { op: 'room', room });
-        this.meta(room.id, req.mainThread.id, { op: 'thread', thread: this.store.thread(req.mainThread.id)! });
+        this.meta(room.id, req.mainThread.id, {
+          op: 'thread',
+          thread: this.store.thread(req.mainThread.id)!,
+        });
         this.pushEnvelopes(roomScope(room.id), 1);
         return room;
       }
       case 'room.addMember': {
         const room = this.store.room(req.roomId);
-        if (!room || room.ownerId !== me) return { error: 'Only the room owner can add people.' };
-        if (!this.store.user(req.userId)) return { error: 'No such person.' };
+        if (!room || room.ownerId !== me) return new Refusal('Only the room owner can add people.');
+        if (!this.store.user(req.userId)) return new Refusal('No such person.');
         if (!this.store.addMember(room.id, req.userId)) return null;
         const updated = this.store.room(room.id)!;
         this.meta(room.id, null, { op: 'room', room: updated });
@@ -344,31 +393,36 @@ export class Relay implements RunPort {
       }
       case 'room.removeMember': {
         const room = this.store.room(req.roomId);
-        if (!room || (room.ownerId !== me && req.userId !== me)) return { error: 'You cannot remove them.' };
-        if (req.userId === room.ownerId) return { error: 'The owner can’t leave their own room.' };
+        if (!room || (room.ownerId !== me && req.userId !== me))
+          return new Refusal('You cannot remove them.');
+        if (req.userId === room.ownerId)
+          return new Refusal('The owner can’t leave their own room.');
         this.store.removeMember(room.id, req.userId);
         const updated = this.store.room(room.id)!;
         this.meta(room.id, null, { op: 'room', room: updated });
-        for (const c of this.connsOf(req.userId)) this.sendRaw(c, { type: 'removed', roomId: room.id });
+        for (const c of this.connsOf(req.userId))
+          this.sendRaw(c, { type: 'removed', roomId: room.id });
         return updated;
       }
       case 'room.addAgent': {
         const room = this.store.room(req.roomId);
         const agent = this.store.agent(req.agentId);
-        if (!room?.members.some((m) => m.userId === me)) return { error: 'You are not in that chat.' };
-        if (!agent || agent.retiredAt !== null || agent.ownerId !== me) return { error: 'You can only bring your own agents.' };
+        if (!room?.members.some((m) => m.userId === me))
+          return new Refusal('You are not in that chat.');
+        if (!agent || agent.retiredAt !== null || agent.ownerId !== me)
+          return new Refusal('You can only bring your own agents.');
         if (room.agentIds.includes(agent.id)) return null;
         const taken =
           this.store.agentsForRoom(room.id).some((a) => a.name === agent.name) ||
           room.members.some((m) => this.store.user(m.userId)?.handle === agent.name);
-        if (taken) return { error: `Another @${agent.name} is already in this chat.` };
+        if (taken) return new Refusal(`Another @${agent.name} is already in this chat.`);
         this.store.addAgentToRoom(room.id, agent.id);
         this.agentChanged(agent);
         return null;
       }
       case 'room.rename': {
         const room = this.store.room(req.roomId);
-        if (!room || room.ownerId !== me) return { error: 'Only the owner can rename it.' };
+        if (!room || room.ownerId !== me) return new Refusal('Only the owner can rename it.');
         this.store.setRoomMeta(room.id, req.metaCt);
         this.meta(room.id, null, { op: 'room', room: this.store.room(room.id)! });
         return null;
@@ -379,7 +433,7 @@ export class Relay implements RunPort {
         const thread = this.store.thread(req.threadId);
         const room = thread ? this.store.room(thread.roomId) : null;
         if (!thread || !room || !canWrite(thread, room, me, conn.kind, this.ownerOf))
-          return { error: 'You cannot change that thread.' };
+          return new Refusal('You cannot change that thread.');
         const updated = this.store.updateThread(thread.id, {
           ...(req.status ? { status: req.status } : {}),
           ...(req.briefDocId !== undefined ? { briefDocId: req.briefDocId } : {}),
@@ -393,10 +447,11 @@ export class Relay implements RunPort {
         const thread = this.store.thread(req.threadId);
         const room = thread ? this.store.room(thread.roomId) : null;
         if (!thread || !room || !canWrite(thread, room, me, conn.kind, this.ownerOf))
-          return { error: 'You cannot add people there.' };
-        if (req.memberKind === 'agent' && !room.agentIds.includes(req.memberId)) return { error: 'No such agent here.' };
+          return new Refusal('You cannot add people there.');
+        if (req.memberKind === 'agent' && !room.agentIds.includes(req.memberId))
+          return new Refusal('No such agent here.');
         if (req.memberKind === 'user' && !room.members.some((m) => m.userId === req.memberId))
-          return { error: 'They are not in this room.' };
+          return new Refusal('They are not in this room.');
         if (!this.store.addThreadMember(thread.id, req.memberKind, req.memberId)) return null;
         const updated = this.store.thread(thread.id)!;
         this.meta(room.id, updated.id, { op: 'thread', thread: updated }, updated.scope);
@@ -412,16 +467,17 @@ export class Relay implements RunPort {
       case 'agent.create': {
         const a = req.agent;
         const room = this.store.room(a.roomId);
-        if (!room?.members.some((m) => m.userId === me)) return { error: 'You are not in that room.' };
-        if (!this.templates.has(a.template)) return { error: 'Unknown agent type.' };
+        if (!room?.members.some((m) => m.userId === me))
+          return new Refusal('You are not in that room.');
+        if (!this.templates.has(a.template)) return new Refusal('Unknown agent type.');
         const name = a.name.toLowerCase();
         if (
           name === 'scribe' ||
           this.store.agentsForRoom(room.id).some((x) => x.name.toLowerCase() === name) ||
           room.members.some((m) => this.store.user(m.userId)?.handle === name)
         )
-          return { error: `The name @${name} is already taken in this room.` };
-        if (this.store.agent(a.id)) return { error: 'id taken' };
+          return new Refusal(`The name @${name} is already taken in this room.`);
+        if (this.store.agent(a.id)) return new Refusal('id taken');
         const agent = this.store.createAgent(
           {
             id: a.id,
@@ -445,20 +501,20 @@ export class Relay implements RunPort {
       }
       case 'agent.update': {
         const agent = this.store.agent(req.agentId);
-        if (!agent || agent.ownerId !== me) return { error: 'Only its owner can change it.' };
+        if (!agent || agent.ownerId !== me) return new Refusal('Only its owner can change it.');
         this.agentChanged(this.store.updateAgent(agent.id, req.patch));
         return null;
       }
       case 'agent.retire': {
         const agent = this.store.agent(req.agentId);
-        if (!agent || agent.ownerId !== me) return { error: 'Only its owner can retire it.' };
+        if (!agent || agent.ownerId !== me) return new Refusal('Only its owner can retire it.');
         this.runs.stop(agent.id);
         this.agentChanged(this.store.updateAgent(agent.id, { retiredAt: Date.now() }));
         return null;
       }
       case 'agent.stop': {
         const agent = this.store.agent(req.agentId);
-        if (!agent || agent.ownerId !== me) return { error: 'Only its owner can stop it.' };
+        if (!agent || agent.ownerId !== me) return new Refusal('Only its owner can stop it.');
         this.runs.stop(agent.id);
         return null;
       }
@@ -466,21 +522,23 @@ export class Relay implements RunPort {
         return this.putKeys(conn, req.scope, req.epoch, req.envelopes);
       case 'keys.rotate': {
         const devices = this.scopeDevices(req.scope);
-        if (!devices) return { error: 'No such scope.' };
+        if (!devices) return new Refusal('No such scope.');
         return { devices: devices.filter((d) => !d.revokedAt) };
       }
       case 'lease.acquire':
         return this.acquireLease(conn, req.roomId);
       case 'lease.release': {
         const lease = this.store.lease(req.roomId);
-        if (lease.deviceId === deviceId && lease.token === req.token) this.store.setLease(req.roomId, { expiresAt: 0 });
+        if (lease.deviceId === deviceId && lease.token === req.token)
+          this.store.setLease(req.roomId, { expiresAt: 0 });
         return null;
       }
       case 'snapshot.put': {
         const lease = this.store.lease(req.roomId);
-        if (lease.deviceId !== deviceId || lease.expiresAt < Date.now()) return { error: 'Only the scribe can write snapshots.' };
+        if (lease.deviceId !== deviceId || lease.expiresAt < Date.now())
+          return new Refusal('Only the scribe can write snapshots.');
         const room = this.store.room(req.roomId);
-        if (!room || req.epoch !== room.epoch) return { error: 'stale key' };
+        if (!room || req.epoch !== room.epoch) return new Refusal('stale key');
         this.store.putSnapshot({
           roomId: room.id,
           uptoSeq: req.uptoSeq,
@@ -493,17 +551,26 @@ export class Relay implements RunPort {
         // Memory older than the oldest kept snapshot is no longer needed by anyone.
         const kept = this.store.snapshots(room.id);
         if (kept.length >= 2) {
-          const roomThreads = this.store.threadsForRoom(room.id).filter((t) => t.scope === roomScope(room.id)).map((t) => t.id);
+          const roomThreads = this.store
+            .threadsForRoom(room.id)
+            .filter((t) => t.scope === roomScope(room.id))
+            .map((t) => t.id);
           this.store.compactMemory(room.id, kept.at(-1)!.uptoSeq, roomThreads);
         }
         return null;
       }
       case 'snapshot.get': {
         const room = this.store.room(req.roomId);
-        if (!room?.members.some((m) => m.userId === me)) return { error: 'not yours' };
+        if (!room?.members.some((m) => m.userId === me)) return new Refusal('not yours');
         const snap = this.store.snapshots(room.id)[0];
         return snap
-          ? { uptoSeq: snap.uptoSeq, epoch: snap.epoch, ct: snap.ct.toString(), sig: snap.sig, authorDevice: snap.authorDevice }
+          ? {
+              uptoSeq: snap.uptoSeq,
+              epoch: snap.epoch,
+              ct: snap.ct.toString(),
+              sig: snap.sig,
+              authorDevice: snap.authorDevice,
+            }
           : null;
       }
       case 'view':
@@ -514,7 +581,7 @@ export class Relay implements RunPort {
         return this.requestRun(conn, req);
       case 'run.update': {
         const problem = this.runs.update(me, deviceId, req);
-        return problem ? { error: problem } : null;
+        return problem ? new Refusal(problem) : null;
       }
       case 'run.stop': {
         const run = this.store.run(req.runId);
@@ -522,7 +589,7 @@ export class Relay implements RunPort {
         const rootRun = root ? this.store.run(root) : null;
         const agent = rootRun ? this.store.agent(rootRun.agentId) : null;
         if (!rootRun || !agent || (rootRun.originUserId !== me && agent.ownerId !== me))
-          return { error: 'You cannot stop that.' };
+          return new Refusal('You cannot stop that.');
         if (req.tree) this.runs.stopTree(rootRun.id);
         else this.runs.stopRun(rootRun.id);
         return null;
@@ -535,7 +602,13 @@ export class Relay implements RunPort {
         if (!thread || !room) return null;
         for (const c of this.conns)
           if (c.userId && c.approved && canRead(thread, room, c.userId, c.kind, this.ownerOf))
-            this.send(c, { type: 'stream.frame', runId: run.id, threadId: thread.id, agentId: run.agentId, ct: req.ct });
+            this.send(c, {
+              type: 'stream.frame',
+              runId: run.id,
+              threadId: thread.id,
+              agentId: run.agentId,
+              ct: req.ct,
+            });
         return null;
       }
       case 'approval.request':
@@ -543,48 +616,57 @@ export class Relay implements RunPort {
         return null;
       case 'approval.decide': {
         const problem = this.runs.decide(req.approvalId, req.allow, me);
-        return problem ? { error: problem } : null;
+        return problem ? new Refusal(problem) : null;
       }
       case 'delegation.create':
         return this.createDelegation(conn, req);
       case 'delegation.decide': {
         const d = this.store.delegation(req.delegationId);
         const child = d ? this.store.agent(d.childAgentId) : null;
-        if (!d || !child || d.kind !== 'assign') return { error: 'No such assignment.' };
-        if (child.ownerId !== me) return { error: 'Only the agent’s owner can accept or decline its assignments.' };
+        if (!d || !child || d.kind !== 'assign') return new Refusal('No such assignment.');
+        if (child.ownerId !== me)
+          return new Refusal('Only the agent’s owner can accept or decline its assignments.');
         const next = this.store.casDelegation(d.id, ['pending_acceptance'], {
           status: req.accept ? 'running' : 'declined',
           ...(req.accept ? {} : { endedAt: Date.now() }),
         });
-        if (!next) return { error: 'That assignment was already decided.' };
+        if (!next) return new Refusal('That assignment was already decided.');
         this.delegationChanged(next);
         return next;
       }
       case 'delegation.cancel': {
         const d = this.store.delegation(req.delegationId);
-        if (!d) return { error: 'No such delegation.' };
+        if (!d) return new Refusal('No such delegation.');
         const child = this.store.agent(d.childAgentId);
         const parent = d.parentAgentId ? this.store.agent(d.parentAgentId) : null;
         if (me !== d.originUserId && me !== child?.ownerId && me !== parent?.ownerId)
-          return { error: 'You cannot cancel that delegation.' };
+          return new Refusal('You cannot cancel that delegation.');
         const next = this.store.casDelegation(d.id, ['pending_acceptance', 'queued', 'running'], {
           status: 'cancelled',
           endedAt: Date.now(),
         });
-        if (!next) return { error: 'It already finished.' };
+        if (!next) return new Refusal('It already finished.');
         if (d.childRunId) this.runs.stopRun(d.childRunId, 'cancelled');
         this.delegationChanged(next);
         return next;
       }
       case 'delegation.finish': {
         const d = this.store.delegation(req.delegationId);
-        if (!d) return { error: 'No such delegation.' };
+        if (!d) return new Refusal('No such delegation.');
         const child = this.store.agent(d.childAgentId);
         const parent = d.parentAgentId ? this.store.agent(d.parentAgentId) : null;
         const thread = d.threadId ? this.store.thread(d.threadId) : null;
-        if (me !== child?.ownerId && me !== parent?.ownerId && me !== thread?.ownerId && me !== d.originUserId)
-          return { error: 'You cannot finish that delegation.' };
-        const tokens = d.childRunId ? (this.store.run(d.childRunId)?.usage?.input ?? 0) + (this.store.run(d.childRunId)?.usage?.output ?? 0) : 0;
+        if (
+          me !== child?.ownerId &&
+          me !== parent?.ownerId &&
+          me !== thread?.ownerId &&
+          me !== d.originUserId
+        )
+          return new Refusal('You cannot finish that delegation.');
+        const tokens = d.childRunId
+          ? (this.store.run(d.childRunId)?.usage?.input ?? 0) +
+            (this.store.run(d.childRunId)?.usage?.output ?? 0)
+          : 0;
         const next = this.store.casDelegation(d.id, ['queued', 'running', 'pending_acceptance'], {
           status: req.status,
           tokens,
@@ -601,44 +683,54 @@ export class Relay implements RunPort {
         this.runs.pumpOwner(me);
         return null;
       case 'pair.create': {
-        if (!conn.approved) return { error: 'Link this device first.' };
+        if (!conn.approved) return new Refusal('Link this device first.');
         const code = pairCode();
         this.store.createPairCode(sha(code), me, deviceId, PAIR_TTL_MS);
         return { code, expiresAt: Date.now() + PAIR_TTL_MS };
       }
       case 'device.approve': {
         const target = this.store.device(req.deviceId);
-        if (!target || target.userId !== me || target.revokedAt) return { error: 'No such device.' };
+        if (!target || target.userId !== me || target.revokedAt)
+          return new Refusal('No such device.');
         if (target.deviceId === deviceId && !this.canSelfApprove(me, deviceId))
-          return { error: 'Approve this device from one you already use.' };
-        if (target.deviceId !== deviceId && !conn.approved) return { error: 'This device is not approved itself.' };
+          return new Refusal('Approve this device from one you already use.');
+        if (target.deviceId !== deviceId && !conn.approved)
+          return new Refusal('This device is not approved itself.');
         this.store.approveDevice(target.deviceId, deviceId, req.sig);
         for (const e of req.envelopes)
-          this.store.putEnvelopes(e.scope, e.epoch, deviceId, [{ deviceId: target.deviceId, sealed: e.sealed }]);
+          this.store.putEnvelopes(e.scope, e.epoch, deviceId, [
+            { deviceId: target.deviceId, sealed: e.sealed },
+          ]);
         for (const c of this.conns)
           if (c.deviceId === target.deviceId) {
             c.approved = true;
             this.welcome(c, null);
           }
+        this.askForKeysFor(this.store.device(target.deviceId)!);
         this.devicesChanged(me);
         this.runs.pumpOwner(me);
         return null;
       }
       case 'device.revoke': {
         const target = this.store.device(req.deviceId);
-        if (!target || target.userId !== me) return { error: 'No such device.' };
+        if (!target || target.userId !== me) return new Refusal('No such device.');
         this.store.revokeDevice(target.deviceId);
-        for (const c of [...this.conns]) if (c.deviceId === target.deviceId) c.ws.close(4001, 'disconnected');
+        for (const c of [...this.conns])
+          if (c.deviceId === target.deviceId) c.ws.close(4001, 'disconnected');
         this.devicesChanged(me);
         // The device that revoked it rotates the keys of every scope this person can read.
-        const scopes = this.store
-          .roomsFor(me)
-          .flatMap((r) => [roomScope(r.id), ...this.store.threadsForRoom(r.id).filter((t) => t.scope !== roomScope(r.id)).map((t) => t.scope)]);
+        const scopes = this.store.roomsFor(me).flatMap((r) => [
+          roomScope(r.id),
+          ...this.store
+            .threadsForRoom(r.id)
+            .filter((t) => t.scope !== roomScope(r.id))
+            .map((t) => t.scope),
+        ]);
         return { scopes: [...new Set([...scopes, userScope(me)])] };
       }
       case 'direct': {
         const target = this.store.device(req.toDevice);
-        if (!target || target.userId !== me) return { error: 'Only between your own devices.' };
+        if (!target || target.userId !== me) return new Refusal('Only between your own devices.');
         this.sendToDevice(target.deviceId, { type: 'direct', fromDevice: deviceId, ct: req.ct });
         return null;
       }
@@ -675,7 +767,12 @@ export class Relay implements RunPort {
 
   /** Pushes a stream's new events to every connected device that may have them. */
   /** A plaintext metadata change, appended in order and pushed. */
-  private meta(stream: string, threadId: string | null, change: MetaChange, scope = 'meta'): StreamEvent {
+  private meta(
+    stream: string,
+    threadId: string | null,
+    change: MetaChange,
+    scope = 'meta',
+  ): StreamEvent {
     const e = this.store.appendMeta(stream, threadId, change, scope);
     this.flush(stream, [e]);
     return e;
@@ -695,39 +792,42 @@ export class Relay implements RunPort {
     const me = conn.userId!;
     const stream = req.stream;
     const isUser = stream.startsWith('user:');
-    if (isUser && stream !== userStream(me)) return { error: 'not your stream' };
+    if (isUser && stream !== userStream(me)) return new Refusal('not your stream');
     const room = isUser ? null : this.store.room(stream);
-    if (!isUser && !room?.members.some((m) => m.userId === me)) return { error: 'You are not in that room.' };
+    if (!isUser && !room?.members.some((m) => m.userId === me))
+      return new Refusal('You are not in that room.');
 
     // Each event must use the right key, in a thread this person may write to.
     for (const e of req.events) {
       if (isUser) {
-        if (e.scope !== userScope(me) || e.threadId) return { error: 'wrong scope' };
+        if (e.scope !== userScope(me) || e.threadId) return new Refusal('wrong scope');
         continue;
       }
       const thread = e.threadId ? this.store.thread(e.threadId) : null;
-      if (!thread || thread.roomId !== room!.id) return { error: 'No such thread in this room.' };
-      if (!canWrite(thread, room!, me, conn.kind, this.ownerOf)) return { error: 'You cannot write in that thread.' };
-      if (e.scope !== thread.scope) return { error: 'wrong key for that thread' };
+      if (!thread || thread.roomId !== room!.id) return new Refusal('No such thread in this room.');
+      if (!canWrite(thread, room!, me, conn.kind, this.ownerOf))
+        return new Refusal('You cannot write in that thread.');
+      if (e.scope !== thread.scope) return new Refusal('wrong key for that thread');
       const epoch = thread.scope === roomScope(room!.id) ? room!.epoch : thread.epoch;
-      if (e.epoch !== epoch) return { error: 'stale key: the room’s key changed' };
-      if (e.routing?.authorKind === 'agent' && conn.kind !== 'runner') return { error: 'Only runners post for agents.' };
+      if (e.epoch !== epoch) return new Refusal('stale key: the room’s key changed');
+      if (e.routing?.authorKind === 'agent' && conn.kind !== 'runner')
+        return new Refusal('Only runners post for agents.');
     }
 
     const lease = req.lease;
     if (lease && !isUser) {
       const cur = this.store.lease(stream);
       if (cur.deviceId !== conn.deviceId || cur.token !== lease.token || cur.expiresAt < Date.now())
-        return { error: 'lease lost' };
+        return new Refusal('lease lost');
     }
 
     // Already accepted (a retry after a dropped connection): answer with the same seqs.
     const dupes = req.events.map((e) => this.store.eventByEventId(stream, e.eventId));
     if (dupes.every(Boolean)) return { seqs: dupes.map((d) => d!.seq) };
-    if (dupes.some(Boolean)) return { error: 'partially accepted batch' };
+    if (dupes.some(Boolean)) return new Refusal('partially accepted batch');
 
     const conflicts = req.events.flatMap((e) => this.store.conflicts(stream, e.items));
-    if (conflicts.length) return { error: 'conflict', conflicts };
+    if (conflicts.length) return new Refusal('conflict', conflicts);
 
     const accepted = this.store.transaction(() => {
       const out: StreamEvent[] = [];
@@ -749,7 +849,10 @@ export class Relay implements RunPort {
         );
         this.store.bumpRevs(stream, e.items);
       }
-      if (lease) this.store.setLease(stream, { checkpoint: Math.max(this.store.lease(stream).checkpoint, lease.checkpoint) });
+      if (lease)
+        this.store.setLease(stream, {
+          checkpoint: Math.max(this.store.lease(stream).checkpoint, lease.checkpoint),
+        });
       return out;
     });
     this.flush(stream, accepted);
@@ -766,8 +869,8 @@ export class Relay implements RunPort {
     let origin = conn.userId!;
     let chainDepth = 0;
     let selfId: string | null = null;
-    let parentRunId: string | null = null;
-    let rootRunId: string | null = null;
+    const parentRunId: string | null = null;
+    const rootRunId: string | null = null;
     if (routing.authorKind === 'agent') {
       const run = routing.runId ? this.store.run(routing.runId) : null;
       if (!run || run.deviceId !== conn.deviceId) return;
@@ -784,7 +887,11 @@ export class Relay implements RunPort {
       const agent = this.store.agent(agentId);
       if (!agent || !room.agentIds.includes(agent.id)) continue;
       // In a DM or a consultation only its own agents answer; elsewhere any room agent.
-      if ((thread.kind === 'dm' || thread.kind === 'task') && !thread.memberAgentIds.includes(agent.id)) continue;
+      if (
+        (thread.kind === 'dm' || thread.kind === 'task') &&
+        !thread.memberAgentIds.includes(agent.id)
+      )
+        continue;
       let target = thread;
       if (thread.kind === 'branch' && !thread.memberAgentIds.includes(agent.id)) {
         // Mentioned into a subchat: it joins, so the subchat's people see it there.
@@ -792,7 +899,11 @@ export class Relay implements RunPort {
         target = this.store.thread(thread.id)!;
         this.meta(room.id, target.id, { op: 'thread', thread: target }, target.scope);
         if (target.scope !== roomScope(room.id))
-          this.needKeys(target.scope, target.epoch, this.liveDevicesOf([agent.ownerId]).filter((d) => d.kind === 'runner'));
+          this.needKeys(
+            target.scope,
+            target.epoch,
+            this.liveDevicesOf([agent.ownerId]).filter((d) => d.kind === 'runner'),
+          );
       }
       const refusal = this.runs.request({
         agent,
@@ -826,7 +937,9 @@ export class Relay implements RunPort {
     const lease = this.store.lease(roomId);
     const pending = this.store.unprunedMessages(roomId, head);
     if (pending.length === 0) return;
-    const devices = this.store.devicesOf(room.members.map((m) => m.userId)).filter((d) => !d.revokedAt);
+    const devices = this.store
+      .devicesOf(room.members.map((m) => m.userId))
+      .filter((d) => !d.revokedAt);
     const drop: number[] = [];
     for (const e of pending) {
       const thread = e.threadId ? this.store.thread(e.threadId) : null;
@@ -836,7 +949,9 @@ export class Relay implements RunPort {
       }
       const old = now - e.at > RETAIN_MS;
       const scribed =
-        room.settings.scribe === 'off' || !SCRIBE_THREADS.has(thread.kind) || lease.checkpoint >= e.seq;
+        room.settings.scribe === 'off' ||
+        !SCRIBE_THREADS.has(thread.kind) ||
+        lease.checkpoint >= e.seq;
       const everyone = devices
         .filter((d) => {
           const m = room.members.find((x) => x.userId === d.userId);
@@ -852,25 +967,35 @@ export class Relay implements RunPort {
   // Threads, keys, leases
   // ---------------------------------------------------------------------------------------------
 
-  private createThread(conn: Conn, input: Extract<DeviceRequest, { type: 'thread.create' }>['thread']): unknown {
+  private createThread(
+    conn: Conn,
+    input: Extract<DeviceRequest, { type: 'thread.create' }>['thread'],
+  ): unknown {
     const me = conn.userId!;
     const room = this.store.room(input.roomId);
-    if (!room?.members.some((m) => m.userId === me)) return { error: 'You are not in that room.' };
+    if (!room?.members.some((m) => m.userId === me))
+      return new Refusal('You are not in that room.');
     if (this.store.thread(input.id)) {
       // A retried request: same thread, same answer.
       const existing = this.store.thread(input.id)!;
-      return existing.roomId === room.id ? existing : { error: 'id taken' };
+      return existing.roomId === room.id ? existing : new Refusal('id taken');
     }
     const parent = input.parentId ? this.store.thread(input.parentId) : null;
-    if (input.parentId && (!parent || parent.roomId !== room.id)) return { error: 'No such parent thread.' };
-    if (parent && !canRead(parent, room, me, conn.kind, this.ownerOf)) return { error: 'You cannot start a thread from there.' };
+    if (input.parentId && (!parent || parent.roomId !== room.id))
+      return new Refusal('No such parent thread.');
+    if (parent && !canRead(parent, room, me, conn.kind, this.ownerOf))
+      return new Refusal('You cannot start a thread from there.');
     if (input.kind === 'dm') {
       const agent = this.store.agent(input.memberAgentIds[0] ?? '');
-      if (!agent || !room.agentIds.includes(agent.id)) return { error: 'That agent is not in this room.' };
-      if (agent.ownerId !== me) return { error: 'For now you can only DM your own agents.' };
+      if (!agent || !room.agentIds.includes(agent.id))
+        return new Refusal('That agent is not in this room.');
+      if (agent.ownerId !== me) return new Refusal('For now you can only DM your own agents.');
     }
-    for (const u of input.memberUserIds) if (!room.members.some((m) => m.userId === u)) return { error: 'Not everyone is in this room.' };
-    for (const a of input.memberAgentIds) if (!room.agentIds.includes(a)) return { error: 'Not every agent is in this room.' };
+    for (const u of input.memberUserIds)
+      if (!room.members.some((m) => m.userId === u))
+        return new Refusal('Not everyone is in this room.');
+    for (const a of input.memberAgentIds)
+      if (!room.agentIds.includes(a)) return new Refusal('Not every agent is in this room.');
     const isPrivate = input.visibility === 'private' || input.kind === 'dm';
     const thread = this.store.createThread({
       id: input.id,
@@ -889,7 +1014,12 @@ export class Relay implements RunPort {
     if (isPrivate) {
       const allowed = this.scopeDevices(thread.scope) ?? [];
       const ok = new Set(allowed.map((d) => d.deviceId));
-      this.store.putEnvelopes(thread.scope, 1, conn.deviceId!, input.envelopes.filter((e) => ok.has(e.deviceId)));
+      this.store.putEnvelopes(
+        thread.scope,
+        1,
+        conn.deviceId!,
+        input.envelopes.filter((e) => ok.has(e.deviceId)),
+      );
       this.pushEnvelopes(thread.scope, 1);
       const missing = allowed.filter((d) => !this.store.hasEnvelope(thread.scope, 1, d.deviceId));
       if (missing.length) this.needKeys(thread.scope, 1, missing);
@@ -900,10 +1030,13 @@ export class Relay implements RunPort {
 
   /** The devices that may hold a scope's key now. */
   private scopeDevices(scope: string): DeviceInfo[] | null {
-    if (scope.startsWith('user:')) return this.store.devicesOf([scope.slice(5)]).filter((d) => !d.revokedAt);
+    if (scope.startsWith('user:'))
+      return this.store.devicesOf([scope.slice(5)]).filter((d) => !d.revokedAt);
     if (scope.startsWith('room:')) {
       const room = this.store.room(scope.slice(5));
-      return room ? this.store.devicesOf(room.members.map((m) => m.userId)).filter((d) => !d.revokedAt) : null;
+      return room
+        ? this.store.devicesOf(room.members.map((m) => m.userId)).filter((d) => !d.revokedAt)
+        : null;
     }
     const thread = this.store.thread(scope.slice(7));
     const room = thread ? this.store.room(thread.roomId) : null;
@@ -921,13 +1054,24 @@ export class Relay implements RunPort {
   }
 
   /** Stores keys sealed by a device; a key for the next epoch rotates the scope. */
-  private putKeys(conn: Conn, scope: string, epoch: number, list: { deviceId: string; sealed: string }[]): unknown {
+  private putKeys(
+    conn: Conn,
+    scope: string,
+    epoch: number,
+    list: { deviceId: string; sealed: string }[],
+  ): unknown {
     const allowed = this.scopeDevices(scope);
-    if (!allowed?.some((d) => d.deviceId === conn.deviceId)) return { error: 'You cannot hand out that key.' };
+    if (!allowed?.some((d) => d.deviceId === conn.deviceId))
+      return new Refusal('You cannot hand out that key.');
     const ok = new Set(allowed.map((d) => d.deviceId));
     const current = this.currentEpoch(scope);
-    if (epoch !== current && epoch !== current + 1) return { error: 'wrong epoch' };
-    this.store.putEnvelopes(scope, epoch, conn.deviceId!, list.filter((e) => ok.has(e.deviceId)));
+    if (epoch < 1 || epoch > current + 1) return new Refusal('wrong epoch');
+    this.store.putEnvelopes(
+      scope,
+      epoch,
+      conn.deviceId!,
+      list.filter((e) => ok.has(e.deviceId)),
+    );
     if (epoch === current + 1) {
       if (scope.startsWith('room:')) {
         const roomId = scope.slice(5);
@@ -951,7 +1095,9 @@ export class Relay implements RunPort {
   private pushEnvelopes(scope: string, epoch: number): void {
     for (const c of this.conns) {
       if (!c.deviceId) continue;
-      const mine = this.store.envelopesFor(c.deviceId).filter((e) => e.scope === scope && e.epoch === epoch);
+      const mine = this.store
+        .envelopesFor(c.deviceId)
+        .filter((e) => e.scope === scope && e.epoch === epoch);
       if (mine.length) this.send(c, { type: 'envelopes', envelopes: mine });
     }
   }
@@ -967,22 +1113,48 @@ export class Relay implements RunPort {
     }
   }
 
+  /** This device holds keys: have it hand them to allowed devices that still lack them. */
+  private offerKeys(conn: Conn): void {
+    const held = new Map<string, number>();
+    for (const e of this.store.envelopesFor(conn.deviceId!))
+      held.set(e.scope, Math.max(held.get(e.scope) ?? 0, e.epoch));
+    for (const [scope, epoch] of held) {
+      if (epoch !== this.currentEpoch(scope) && !scope.startsWith('user:')) continue;
+      const missing = (this.scopeDevices(scope) ?? []).filter(
+        (d) =>
+          d.deviceId !== conn.deviceId &&
+          (d.sig || this.opts.dev) &&
+          !this.store.hasEnvelope(scope, epoch, d.deviceId),
+      );
+      if (missing.length) this.send(conn, { type: 'keys.needed', scope, epoch, devices: missing });
+    }
+  }
+
+  /** A device just arrived: ask online holders of every key it may have to seal it. */
+  private askForKeysFor(device: DeviceInfo): void {
+    if (!device.sig && !this.opts.dev) return;
+    for (const c of this.conns)
+      if (c.deviceId && c.deviceId !== device.deviceId && c.approved) this.offerKeys(c);
+  }
+
   private liveDevicesOf(userIds: string[]): DeviceInfo[] {
     return this.store.devicesOf(userIds).filter((d) => !d.revokedAt);
   }
 
   private acquireLease(conn: Conn, roomId: string): unknown {
     const room = this.store.room(roomId);
-    if (!room || conn.kind !== 'runner') return { error: 'Only runners keep the scribe.' };
+    if (!room || conn.kind !== 'runner') return new Refusal('Only runners keep the scribe.');
     const me = conn.userId!;
     const eligible = me === room.ownerId || this.store.scribeHelpers(roomId).includes(me);
-    if (!eligible) return { error: 'Only the room owner (or helpers) run its scribe.' };
+    if (!eligible) return new Refusal('Only the room owner (or helpers) run its scribe.');
     const now = Date.now();
     const cur = this.store.lease(roomId);
     const ownerRunnerOnline = this.connsOf(room.ownerId).some((c) => c.kind === 'runner');
     // The owner's runner comes first; a helper only takes over while the owner's is away.
-    if (me !== room.ownerId && ownerRunnerOnline) return { error: 'The room owner’s runner keeps the scribe.' };
-    if (cur.deviceId && cur.deviceId !== conn.deviceId && cur.expiresAt > now) return { error: 'held' };
+    if (me !== room.ownerId && ownerRunnerOnline)
+      return new Refusal('The room owner’s runner keeps the scribe.');
+    if (cur.deviceId && cur.deviceId !== conn.deviceId && cur.expiresAt > now)
+      return new Refusal('held');
     const token = cur.deviceId === conn.deviceId && cur.expiresAt > now ? cur.token : cur.token + 1;
     this.store.setLease(roomId, { deviceId: conn.deviceId, token, expiresAt: now + LEASE_MS });
     return { roomId, token, expiresAt: now + LEASE_MS, checkpoint: cur.checkpoint };
@@ -1004,17 +1176,27 @@ export class Relay implements RunPort {
     const agent = this.store.agent(req.agentId);
     const thread = this.store.thread(req.threadId);
     const room = thread ? this.store.room(thread.roomId) : null;
-    if (!agent || !thread || !room || !room.agentIds.includes(agent.id)) return { error: 'No such agent or thread.' };
+    if (!agent || !thread || !room || !room.agentIds.includes(agent.id))
+      return new Refusal('No such agent or thread.');
     const triggerSeq = this.store.headSeq(room.id);
     if (req.purpose === 'consult') {
       const d = req.delegationId ? this.store.delegation(req.delegationId) : null;
       const parent = req.parentRunId ? this.store.run(req.parentRunId) : null;
-      if (!d || d.kind !== 'consult' || d.childAgentId !== agent.id || !parent || d.parentRunId !== parent.id)
-        return { error: 'No such consultation.' };
-      if (parent.deviceId !== conn.deviceId || !this.runs.isLive(parent)) return { error: 'The asking run is not live.' };
+      if (
+        !d ||
+        d.kind !== 'consult' ||
+        d.childAgentId !== agent.id ||
+        !parent ||
+        d.parentRunId !== parent.id
+      )
+        return new Refusal('No such consultation.');
+      if (parent.deviceId !== conn.deviceId || !this.runs.isLive(parent))
+        return new Refusal('The asking run is not live.');
       if (d.childRunId) return this.store.run(d.childRunId);
       const policy = minPolicy(
-        agent.toolPolicy === 'write' && parent.originUserId === agent.ownerId ? 'write' : minPolicy(agent.toolPolicy, room.settings.guestPolicy),
+        agent.toolPolicy === 'write' && parent.originUserId === agent.ownerId
+          ? 'write'
+          : minPolicy(agent.toolPolicy, room.settings.guestPolicy),
         'read',
       );
       const run = this.runs.enqueue({
@@ -1032,21 +1214,24 @@ export class Relay implements RunPort {
         depth: parent.depth + 1,
         delegationId: d.id,
       });
-      const next = this.store.casDelegation(d.id, ['queued', 'running'], { childRunId: run.id, threadId: thread.id });
+      const next = this.store.casDelegation(d.id, ['queued', 'running'], {
+        childRunId: run.id,
+        threadId: thread.id,
+      });
       if (next) this.delegationChanged(next);
       return this.store.run(run.id);
     }
-    if (req.purpose === 'report') return { error: 'Reports are drafted on your own computer.' };
+    if (req.purpose === 'report') return new Refusal('Reports are drafted on your own computer.');
     // A reply: the agent's owner starting it (an accepted assignment), or an assignment reporting back.
     const d = req.delegationId ? this.store.delegation(req.delegationId) : null;
     let origin = me;
     if (agent.ownerId !== me) {
       if (!d || d.kind !== 'assign' || d.parentAgentId !== agent.id || d.status !== 'done')
-        return { error: 'Only its owner can start it directly.' };
+        return new Refusal('Only its owner can start it directly.');
       origin = d.originUserId;
     }
     const capped = this.runs.capReason(agent, room, origin);
-    if (capped) return { error: capped };
+    if (capped) return new Refusal(capped);
     const run = this.runs.enqueue({
       agent,
       thread,
@@ -1056,37 +1241,51 @@ export class Relay implements RunPort {
       triggeredBy: me,
       originUserId: origin,
       chainDepth: 0,
-      policy: origin === agent.ownerId ? agent.toolPolicy : minPolicy(agent.toolPolicy, room.settings.guestPolicy),
+      policy:
+        origin === agent.ownerId
+          ? agent.toolPolicy
+          : minPolicy(agent.toolPolicy, room.settings.guestPolicy),
       delegationId: d?.id ?? null,
     });
     return this.store.run(run.id);
   }
 
   /** Records a delegation after checking the rules in docs/delegation.md on metadata. */
-  private createDelegation(conn: Conn, req: Extract<DeviceRequest, { type: 'delegation.create' }>): unknown {
+  private createDelegation(
+    conn: Conn,
+    req: Extract<DeviceRequest, { type: 'delegation.create' }>,
+  ): unknown {
     const me = conn.userId!;
     const parentThread = this.store.thread(req.parentThreadId);
     const room = parentThread ? this.store.room(parentThread.roomId) : null;
     const child = this.store.agent(req.childAgentId);
-    if (!parentThread || !room) return { error: 'no such thread' };
-    if (!child || child.retiredAt !== null || !room.agentIds.includes(child.id)) return { error: 'no such agent in this room' };
+    if (!parentThread || !room) return new Refusal('no such thread');
+    if (!child || child.retiredAt !== null || !room.agentIds.includes(child.id))
+      return new Refusal('no such agent in this room');
     const run = req.parentRunId ? this.store.run(req.parentRunId) : null;
     const origin = run ? run.originUserId : me;
     if (run) {
-      if (run.deviceId !== conn.deviceId || !this.runs.isLive(run)) return { error: 'The asking run is not live.' };
-      if (child.id === run.agentId) return { error: 'an agent cannot delegate to itself' };
-      if (this.store.ancestorAgents(run.id).includes(child.id)) return { error: 'that agent is already in this chain (no loops)' };
-      if (run.depth + 1 > room.settings.maxDepth) return { error: `delegation depth limit (${room.settings.maxDepth}) reached` };
+      if (run.deviceId !== conn.deviceId || !this.runs.isLive(run))
+        return new Refusal('The asking run is not live.');
+      if (child.id === run.agentId) return new Refusal('an agent cannot delegate to itself');
+      if (this.store.ancestorAgents(run.id).includes(child.id))
+        return new Refusal('that agent is already in this chain (no loops)');
+      if (run.depth + 1 > room.settings.maxDepth)
+        return new Refusal(`delegation depth limit (${room.settings.maxDepth}) reached`);
       const root = run.rootRunId ?? run.id;
       if (this.store.delegationsForRoot(root).length >= room.settings.maxChildrenPerTree)
-        return { error: `this request already used its ${room.settings.maxChildrenPerTree} delegations` };
+        return new Refusal(
+          `this request already used its ${room.settings.maxChildrenPerTree} delegations`,
+        );
       if (this.store.treeTokens(root) >= room.settings.treeTokenBudget)
-        return { error: `this request spent its ${room.settings.treeTokenBudget} token budget` };
+        return new Refusal(`this request spent its ${room.settings.treeTokenBudget} token budget`);
       const parentAgent = this.store.agent(run.agentId);
       if (this.isPrivate(parentThread) && child.ownerId !== parentAgent?.ownerId)
-        return { error: 'from a private thread you can only delegate to agents with the same owner' };
+        return new Refusal(
+          'from a private thread you can only delegate to agents with the same owner',
+        );
     } else if (!room.members.some((m) => m.userId === me)) {
-      return { error: 'You are not in that room.' };
+      return new Refusal('You are not in that room.');
     }
     const owner = this.store.user(child.ownerId);
     const call = canCall({
@@ -1097,12 +1296,13 @@ export class Relay implements RunPort {
       originUserId: origin,
       chainDepth: 0,
     });
-    if (!call.ok) return { error: call.reason };
-    if (req.kind === 'consult' && !child.acceptsAgentCalls) return { error: `${child.name}'s owner has not allowed consultations` };
+    if (!call.ok) return new Refusal(call.reason);
+    if (req.kind === 'consult' && !child.acceptsAgentCalls)
+      return new Refusal(`${child.name}'s owner has not allowed consultations`);
     if (req.kind === 'assign' && !child.acceptsAssignments && child.ownerId !== origin)
-      return { error: `${child.name}'s owner has not allowed assignments` };
+      return new Refusal(`${child.name}'s owner has not allowed assignments`);
     const cap = this.runs.capReason(child, room, origin);
-    if (cap) return { error: cap };
+    if (cap) return new Refusal(cap);
     const { delegation, created } = this.store.createDelegation({
       id: req.id,
       roomId: room.id,
@@ -1131,12 +1331,16 @@ export class Relay implements RunPort {
     return false;
   }
 
-  private sweepDelegations(now: number): void {
+  /** Consultations past their deadline are expired here too, even if the asker went quiet. */
+  sweepDelegations(now: number): void {
     for (const room of this.allRoomIds())
       for (const d of this.store.delegationsForRoom(room)) {
         if (d.kind !== 'consult' || (d.status !== 'queued' && d.status !== 'running')) continue;
         if (d.deadlineAt && now > d.deadlineAt + 60_000) {
-          const next = this.store.casDelegation(d.id, ['queued', 'running'], { status: 'expired', endedAt: now });
+          const next = this.store.casDelegation(d.id, ['queued', 'running'], {
+            status: 'expired',
+            endedAt: now,
+          });
           if (next) this.delegationChanged(next);
           if (d.childRunId) this.runs.stopRun(d.childRunId, 'it ran past its deadline');
         }
@@ -1148,7 +1352,8 @@ export class Relay implements RunPort {
     const room = thread ? this.store.room(thread.roomId) : null;
     if (!thread || !room) return;
     for (const c of this.conns)
-      if (c.userId && canRead(thread, room, c.userId, c.kind, this.ownerOf)) this.send(c, { type: 'delegation', delegation: d });
+      if (c.userId && canRead(thread, room, c.userId, c.kind, this.ownerOf))
+        this.send(c, { type: 'delegation', delegation: d });
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -1183,7 +1388,11 @@ export class Relay implements RunPort {
     const room = thread ? this.store.room(thread.roomId) : null;
     if (!thread || !room) return;
     for (const c of this.conns)
-      if (c.userId && room.members.some((m) => m.userId === c.userId) && canRead(thread, room, c.userId, c.kind, this.ownerOf))
+      if (
+        c.userId &&
+        room.members.some((m) => m.userId === c.userId) &&
+        canRead(thread, room, c.userId, c.kind, this.ownerOf)
+      )
         this.send(c, { type: 'run', run: publicRun(run) });
     this.schedulePresence(room.id);
   }
@@ -1209,14 +1418,17 @@ export class Relay implements RunPort {
       this.schedulePresence(room.id);
     }
     // Your own agents, everywhere you are.
-    for (const c of this.connsOf(agent.ownerId)) this.send(c, { type: 'meta', change: { op: 'agent', agent } });
+    for (const c of this.connsOf(agent.ownerId))
+      this.send(c, { type: 'meta', change: { op: 'agent', agent } });
   }
 
   /** Everyone in a room gets everyone's devices (to check signatures and seal keys). */
   private pushRoomDevices(room: RoomMeta): void {
     const people = room.members.map((m) => m.userId);
     const devices = this.withOnline(this.store.devicesOf(people));
-    const users = people.map((u) => this.store.user(u)).filter((u): u is NonNullable<typeof u> => u !== null);
+    const users = people
+      .map((u) => this.store.user(u))
+      .filter((u): u is NonNullable<typeof u> => u !== null);
     for (const c of this.conns)
       if (c.userId && people.includes(c.userId)) {
         this.send(c, { type: 'users', users });
@@ -1233,7 +1445,8 @@ export class Relay implements RunPort {
     const rooms = this.store.roomsFor(userId);
     const people = new Set([userId, ...rooms.flatMap((r) => r.members.map((m) => m.userId))]);
     const devices = this.withOnline(this.store.devicesOf([userId]));
-    for (const c of this.conns) if (c.userId && people.has(c.userId)) this.send(c, { type: 'devices', devices });
+    for (const c of this.conns)
+      if (c.userId && people.has(c.userId)) this.send(c, { type: 'devices', devices });
     for (const r of rooms) this.schedulePresence(r.id);
   }
 
@@ -1242,12 +1455,16 @@ export class Relay implements RunPort {
       const runId = this.runs.activeRunId(agent.id);
       const run = runId ? this.store.run(runId) : null;
       const thread = run ? this.store.thread(run.threadId) : null;
-      const parentThread = thread?.kind === 'task' && thread.parentId ? this.store.thread(thread.parentId) : null;
+      const parentThread =
+        thread?.kind === 'task' && thread.parentId ? this.store.thread(thread.parentId) : null;
       return {
         agentId: agent.id,
         state: agentState({
           bridgeOnline: this.runnerOnline(agent.ownerId),
-          activeRun: run && thread ? { status: run.status, threadKind: parentThread?.kind ?? thread.kind } : null,
+          activeRun:
+            run && thread
+              ? { status: run.status, threadKind: parentThread?.kind ?? thread.kind }
+              : null,
         }),
         runId: run?.id ?? null,
         threadId: run?.threadId ?? null,
@@ -1264,7 +1481,12 @@ export class Relay implements RunPort {
         online = true;
         if (c.viewing.roomId === room.id) viewing = c.viewing.threadId;
       }
-      return { userId: m.userId, online, bridgeOnline: this.runnerOnline(m.userId), viewingThreadId: viewing };
+      return {
+        userId: m.userId,
+        online,
+        bridgeOnline: this.runnerOnline(m.userId),
+        viewingThreadId: viewing,
+      };
     });
     return { agents, humans };
   }

@@ -77,7 +77,11 @@ export class RunManager {
 
   /** After a hub restart nothing is really running any more. */
   recover(): void {
-    for (const run of this.store.runsWithStatus(['running', 'waiting_approval', 'waiting_children'])) {
+    for (const run of this.store.runsWithStatus([
+      'running',
+      'waiting_approval',
+      'waiting_children',
+    ])) {
       this.store.updateRun(run.id, {
         status: 'failed',
         error: 'The hub restarted during this run.',
@@ -208,20 +212,33 @@ export class RunManager {
     });
     const sent = this.port.sendToDevice(deviceId, {
       type: 'run.start',
-      run: { ...publicRun(started), originUserId: started.originUserId, chainDepth: started.chainDepth, triggerSeq: started.triggerSeq },
+      run: {
+        ...publicRun(started),
+        originUserId: started.originUserId,
+        chainDepth: started.chainDepth,
+        triggerSeq: started.triggerSeq,
+      },
       agent,
       resumeSessionId,
     });
     if (!sent) {
       this.active.delete(agent.id);
-      this.store.updateRun(run.id, { status: 'queued', startedAt: undefined as never, deviceId: null });
+      this.store.updateRun(run.id, {
+        status: 'queued',
+        startedAt: undefined as never,
+        deviceId: null,
+      });
       return;
     }
     this.port.runChanged(started);
   }
 
   /** The run, if it belongs to this device's owner and is running there. */
-  owned(userId: string, deviceId: string, runId: string): { run: RunRecord; agent: AgentMeta } | null {
+  owned(
+    userId: string,
+    deviceId: string,
+    runId: string,
+  ): { run: RunRecord; agent: AgentMeta } | null {
     const run = this.store.run(runId);
     if (!run || run.deviceId !== deviceId) return null;
     const agent = this.store.agent(run.agentId);
@@ -265,14 +282,23 @@ export class RunManager {
     }
     const updated = this.store.updateRun(run.id, { ...patch, status: msg.status });
     this.port.runChanged(updated);
-    if (msg.status === 'waiting_children' || run.status === 'waiting_children') this.pumpOwner(agent.ownerId);
+    if (msg.status === 'waiting_children' || run.status === 'waiting_children')
+      this.pumpOwner(agent.ownerId);
     return null;
   }
 
-  onApprovalRequest(userId: string, deviceId: string, msg: { runId: string; approvalId: string; ct: string }): void {
+  onApprovalRequest(
+    userId: string,
+    deviceId: string,
+    msg: { runId: string; approvalId: string; ct: string },
+  ): void {
     const found = this.owned(userId, deviceId, msg.runId);
     if (!found || !this.isLive(found.run)) {
-      this.port.sendToDevice(deviceId, { type: 'approval.decision', approvalId: msg.approvalId, allow: false });
+      this.port.sendToDevice(deviceId, {
+        type: 'approval.decision',
+        approvalId: msg.approvalId,
+        allow: false,
+      });
       return;
     }
     const approval = this.store.createApproval({
@@ -311,7 +337,10 @@ export class RunManager {
         allow: status === 'allowed',
       });
     this.port.approvalChanged(decided, ownerId);
-    if (run?.status === 'waiting_approval' && this.store.pendingApprovalsForRun(run.id).length === 0) {
+    if (
+      run?.status === 'waiting_approval' &&
+      this.store.pendingApprovalsForRun(run.id).length === 0
+    ) {
       this.port.runChanged(this.store.updateRun(run.id, { status: 'running' }));
     }
   }
@@ -324,25 +353,29 @@ export class RunManager {
     if (!agent) return;
     if (run.status === 'queued') {
       this.end(run.id, { status: 'stopped', error: reason }, agent);
-      if (run.purpose === 'reply') this.port.notice(run.threadId, 'run_stopped', { agentId: agent.id });
+      if (run.purpose === 'reply')
+        this.port.notice(run.threadId, 'run_stopped', { agentId: agent.id });
       return;
     }
     if (!this.isLive(run)) return;
     if (!run.deviceId || !this.port.sendToDevice(run.deviceId, { type: 'run.abort', runId })) {
       this.end(runId, { status: 'stopped', error: reason }, agent);
-      if (run.purpose === 'reply') this.port.notice(run.threadId, 'run_stopped', { agentId: agent.id });
+      if (run.purpose === 'reply')
+        this.port.notice(run.threadId, 'run_stopped', { agentId: agent.id });
     }
   }
 
   stop(agentId: string): void {
-    for (const run of this.store.runsWithStatus(['queued'])) if (run.agentId === agentId) this.stopRun(run.id);
+    for (const run of this.store.runsWithStatus(['queued']))
+      if (run.agentId === agentId) this.stopRun(run.id);
     const runId = this.active.get(agentId);
     if (runId) this.stopRun(runId);
   }
 
   stopTree(rootRunId: string): void {
     for (const run of this.store.runsInTree(rootRunId)) {
-      if (run.status === 'queued' || this.isLive(run)) this.stopRun(run.id, 'stopped with its whole tree');
+      if (run.status === 'queued' || this.isLive(run))
+        this.stopRun(run.id, 'stopped with its whole tree');
     }
   }
 
@@ -366,13 +399,15 @@ export class RunManager {
       const agent = this.store.agent(run.agentId);
       if (!agent) continue;
       this.end(run.id, { status: 'expired', error: 'asleep' }, agent);
-      if (run.purpose === 'reply') this.port.notice(run.threadId, 'run_expired', { agentId: agent.id });
+      if (run.purpose === 'reply')
+        this.port.notice(run.threadId, 'run_expired', { agentId: agent.id });
     }
     for (const run of this.store.runsWithStatus(['waiting_approval'])) {
       const agent = this.store.agent(run.agentId);
       if (!agent) continue;
       for (const a of this.store.pendingApprovalsForRun(run.id)) {
-        if (now - a.createdAt >= APPROVAL_TTL_MS) this.resolveApproval(a, 'expired', null, agent.ownerId);
+        if (now - a.createdAt >= APPROVAL_TTL_MS)
+          this.resolveApproval(a, 'expired', null, agent.ownerId);
       }
     }
   }

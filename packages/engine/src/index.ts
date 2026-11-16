@@ -2,7 +2,7 @@ export { AgentWork, type RunnerHost } from './agentwork';
 export type { HubApi, RunOutcome, RunSpec, RunsPort } from './api';
 export { handleClient, resolveMentions } from './commands';
 export { type Db, type DriverStatement, openLocalDb, type SqliteDriver } from './db';
-export { Delegations } from './delegation';
+export { CONSULT_CALL_MS, CONSULT_DEADLINE_MS, Delegations } from './delegation';
 export { Engine, type EngineOptions, scopeOf } from './engine';
 export { Keyring } from './keys';
 export { Link, LinkError, type SocketFactory } from './link';

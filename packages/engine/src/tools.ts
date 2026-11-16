@@ -47,7 +47,10 @@ export function runHubTool(
     case 'memory_search': {
       const query = String(args.query ?? '').trim();
       if (!query) throw new Error('query is required');
-      return { sync: true, result: memorySearch(hub, run, query, Math.min(int(args.limit, 8), MAX_SEARCH)) };
+      return {
+        sync: true,
+        result: memorySearch(hub, run, query, Math.min(int(args.limit, 8), MAX_SEARCH)),
+      };
     }
     case 'doc_write':
       return { sync: true, result: docWrite(hub, run, args) };

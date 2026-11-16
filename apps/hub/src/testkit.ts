@@ -32,7 +32,8 @@ export class TestClient {
     });
     this.delegations = new Delegations(this.engine);
     this.engine.onClient = (msg) => {
-      if (process.env.AC_DEBUG && msg.type === 'error' && msg.message) console.log(`[${handle}] UI error: ${msg.message}`);
+      if (process.env.AC_DEBUG && msg.type === 'error' && msg.message)
+        console.log(`[${handle}] UI error: ${msg.message}`);
       this.inbox.push(msg);
       this.waiters = this.waiters.filter((w) => {
         if (!w.pred(msg)) return true;
@@ -61,7 +62,26 @@ export class TestClient {
     const found = this.inbox.find(pred);
     if (found) return Promise.resolve(found);
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('timed out waiting for message')), ms);
+      const timer = setTimeout(() => {
+        if (process.env.AC_DUMP) {
+          const lines = this.inbox
+            .slice(-60)
+            .map((m) =>
+              m.type === 'message.new'
+                ? `msg ${m.message.authorKind} ${JSON.stringify(m.message.card)} ${m.message.body.slice(0, 120)}`
+                : m.type === 'ledger.upsert'
+                  ? `ledger ${m.entry.type} ${m.entry.status} ${m.entry.title}`
+                  : m.type === 'error'
+                    ? `error ${m.message}`
+                    : m.type,
+            );
+          require('node:fs').appendFileSync(
+            process.env.AC_DUMP,
+            `--- ${this.engine.me?.handle} timed out\n${lines.join('\n')}\n`,
+          );
+        }
+        reject(new Error('timed out waiting for message'));
+      }, ms);
       this.waiters.push({
         pred,
         resolve: (m) => {
@@ -74,7 +94,8 @@ export class TestClient {
 
   newMessage(pred: (m: Message) => boolean, ms?: number): Promise<Message> {
     return this.wait(
-      (m): m is Extract<HubToClient, { type: 'message.new' }> => m.type === 'message.new' && pred(m.message),
+      (m): m is Extract<HubToClient, { type: 'message.new' }> =>
+        m.type === 'message.new' && pred(m.message),
       ms,
     ).then((m) => m.message);
   }
@@ -112,13 +133,20 @@ export async function startBridge(base: string, handle: string, opts: { scribe?:
 }
 
 /** The owner makes a room and adds the others; resolves once everyone has it open. */
-export async function shareRoom(owner: TestClient, others: TestClient[], name = 'HQ'): Promise<Room> {
+export async function shareRoom(
+  owner: TestClient,
+  others: TestClient[],
+  name = 'HQ',
+): Promise<Room> {
   owner.send({ type: 'room.create', name });
   const snap = await owner.wait((m) => m.type === 'snapshot' && m.room.name === name, 10_000);
   if (snap.type !== 'snapshot') throw new Error();
   for (const o of others) {
     owner.send({ type: 'room.addMember', roomId: snap.room.id, userId: o.engine.me!.id });
-    await o.wait((m) => m.type === 'room.upsert' && m.room.id === snap.room.id && m.room.name === name, 10_000);
+    await o.wait(
+      (m) => m.type === 'room.upsert' && m.room.id === snap.room.id && m.room.name === name,
+      10_000,
+    );
     o.send({ type: 'room.join', roomId: snap.room.id });
     await o.wait((m) => m.type === 'snapshot' && m.room.id === snap.room.id, 10_000);
   }

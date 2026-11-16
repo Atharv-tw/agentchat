@@ -6,10 +6,9 @@ import {
   renderReport,
 } from '@agentchat/core';
 import type { Room, SubchatMemory, Thread } from '@agentchat/protocol';
-import type { HubApi } from './api';
+import type { HubApi, RunOutcome } from './api';
 import { canReadDoc } from './docs';
 import { entryChanged } from './ledger';
-import type { RunOutcome } from './api';
 import type { RunRecord } from './store';
 
 const MODE_TEXT = {
@@ -160,7 +159,12 @@ function canReport(hub: HubApi, userId: string, thread: Thread): boolean {
 }
 
 /** A draft goes into the subchat's shared memory; its people see it and its owner approves it. */
-function sendDraft(hub: HubApi, thread: Thread, body: string, report: ReportOutput | null = null): void {
+function sendDraft(
+  hub: HubApi,
+  thread: Thread,
+  body: string,
+  report: ReportOutput | null = null,
+): void {
   hub.store.saveReportDraft(thread.id, body, report);
 }
 

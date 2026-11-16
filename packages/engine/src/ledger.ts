@@ -47,7 +47,12 @@ export function slashCommand(
   const user = hub.store.user(userId);
   if (cmd === 'scribe') {
     const problem = runScribe(thread.id);
-    hub.postSystem(thread.id, problem ?? `${user?.displayName} asked the scribe to catch up.`);
+    // The scribe runs on whoever holds the room's lease; this card tells it to catch up now.
+    hub.postSystem(
+      thread.id,
+      problem ?? `${user?.displayName} asked the scribe to catch up.`,
+      problem ? undefined : { kind: 'scribe' },
+    );
     return true;
   }
   const type = COMMANDS[cmd];

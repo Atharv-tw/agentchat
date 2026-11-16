@@ -26,7 +26,12 @@ describe('devices sync through the relay', () => {
 
   it('delivers a message to the other person, decrypted on their device', async () => {
     const main = atharv.engine.store.mainThread(room.id);
-    atharv.send({ type: 'message.send', threadId: main.id, body: 'hello from atharv', clientId: 'c1' });
+    atharv.send({
+      type: 'message.send',
+      threadId: main.id,
+      body: 'hello from atharv',
+      clientId: 'c1',
+    });
     const got = await friend.newMessage((m) => m.body === 'hello from atharv');
     expect(got.authorKind).toBe('human');
     await atharv.wait((m) => m.type === 'ack' && m.clientId === 'c1');
@@ -57,7 +62,9 @@ describe('devices sync through the relay', () => {
   });
 
   it('never stores message text on the hub', () => {
-    const rows = hub.store.db.$client.prepare('SELECT ct, meta, routing FROM events').all() as Record<string, unknown>[];
+    const rows = hub.store.db.$client
+      .prepare('SELECT ct, meta, routing FROM events')
+      .all() as Record<string, unknown>[];
     const dump = JSON.stringify(rows);
     expect(dump).not.toContain('hello from atharv');
     expect(dump).not.toContain('say hi');

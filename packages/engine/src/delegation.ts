@@ -1,5 +1,12 @@
 import { canCall, parseJsonAnswer } from '@agentchat/core';
-import { type Agent, type Delegation, type Findings, Findings as FindingsSchema, type Room, type Thread } from '@agentchat/protocol';
+import {
+  type Agent,
+  type Delegation,
+  type Findings,
+  Findings as FindingsSchema,
+  type Room,
+  type Thread,
+} from '@agentchat/protocol';
 import type { RunOutcome } from './api';
 import { createBranch } from './branches';
 import { type BuiltRun, consultContext } from './context';
@@ -56,8 +63,16 @@ export class Delegations {
   }
 
   /** A quick local check, for clear answers; the hub decides for real. */
-  private refusal(run: RunRecord, parent: Agent, child: Agent | null, kind: Delegation['kind'], room: Room, thread: Thread): string | null {
-    if (!child || child.retiredAt !== null || !room.agentIds.includes(child.id)) return 'no such agent in this room';
+  private refusal(
+    run: RunRecord,
+    parent: Agent,
+    child: Agent | null,
+    kind: Delegation['kind'],
+    room: Room,
+    thread: Thread,
+  ): string | null {
+    if (!child || child.retiredAt !== null || !room.agentIds.includes(child.id))
+      return 'no such agent in this room';
     if (child.id === parent.id) return 'an agent cannot delegate to itself';
     const owner = this.store.user(child.ownerId);
     const call = canCall({
@@ -69,11 +84,14 @@ export class Delegations {
       chainDepth: 0,
     });
     if (!call.ok) return call.reason;
-    if (kind === 'consult' && !child.acceptsAgentCalls) return `${child.name}'s owner has not allowed consultations`;
-    if (kind === 'assign' && !child.acceptsAssignments) return `${child.name}'s owner has not allowed assignments`;
+    if (kind === 'consult' && !child.acceptsAgentCalls)
+      return `${child.name}'s owner has not allowed consultations`;
+    if (kind === 'assign' && !child.acceptsAssignments)
+      return `${child.name}'s owner has not allowed assignments`;
     if (this.isPrivate(thread) && child.ownerId !== parent.ownerId)
       return 'from a private thread you can only delegate to agents with the same owner';
-    if (run.depth + 1 > room.settings.maxDepth) return `delegation depth limit (${room.settings.maxDepth}) reached`;
+    if (run.depth + 1 > room.settings.maxDepth)
+      return `delegation depth limit (${room.settings.maxDepth}) reached`;
     return null;
   }
 
@@ -117,7 +135,9 @@ export class Delegations {
         };
       })
       .filter((a): a is NonNullable<typeof a> => a !== null)
-      .filter((a) => !filter || norm(`${a.type} ${a.description} ${a.skills ?? ''}`).includes(filter));
+      .filter(
+        (a) => !filter || norm(`${a.type} ${a.description} ${a.skills ?? ''}`).includes(filter),
+      );
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -127,18 +147,30 @@ export class Delegations {
   async consult(run: RunRecord, args: Record<string, unknown>): Promise<unknown> {
     const ctx = this.context(run);
     if (!ctx) throw new Error('This run cannot delegate.');
-    if (this.waiting.has(run.id)) throw new Error('Wait for your current consultations to finish first.');
-    const requests = Array.isArray(args.requests) ? (args.requests as Record<string, unknown>[]) : [];
-    if (requests.length === 0) throw new Error('requests must list at least one { agent, task, brief }.');
+    if (this.waiting.has(run.id))
+      throw new Error('Wait for your current consultations to finish first.');
+    const requests = Array.isArray(args.requests)
+      ? (args.requests as Record<string, unknown>[])
+      : [];
+    if (requests.length === 0)
+      throw new Error('requests must list at least one { agent, task, brief }.');
     if (requests.length > ctx.room.settings.maxConcurrentChildren)
       throw new Error(`At most ${ctx.room.settings.maxConcurrentChildren} consultations at once.`);
     const results: Record<string, unknown>[] = [];
     const started: { id: string; child: Agent }[] = [];
     for (const req of requests) {
-      const name = String(req.agent ?? '').replace(/^@/, '').toLowerCase();
-      const task = String(req.task ?? '').trim().slice(0, 300);
-      const brief = String(req.brief ?? '').trim().slice(0, MAX_BRIEF_CHARS);
-      const shared = (Array.isArray(req.share) ? req.share.map(String) : []).filter((s) => SHAREABLE.has(s));
+      const name = String(req.agent ?? '')
+        .replace(/^@/, '')
+        .toLowerCase();
+      const task = String(req.task ?? '')
+        .trim()
+        .slice(0, 300);
+      const brief = String(req.brief ?? '')
+        .trim()
+        .slice(0, MAX_BRIEF_CHARS);
+      const shared = (Array.isArray(req.share) ? req.share.map(String) : []).filter((s) =>
+        SHAREABLE.has(s),
+      );
       const child = this.store.agentsForRoom(ctx.room.id).find((a) => a.name === name) ?? null;
       if (!task || !brief) {
         results.push({ agent: name, status: 'refused', error: 'task and brief are required' });
@@ -150,7 +182,11 @@ export class Delegations {
         continue;
       }
       if (this.asleep(child.id, ctx.room.id)) {
-        results.push({ agent: name, status: 'unavailable', error: `${child.name} is asleep (its owner's computer is offline)` });
+        results.push({
+          agent: name,
+          status: 'unavailable',
+          error: `${child.name} is asleep (its owner's computer is offline)`,
+        });
         continue;
       }
       const id = newId('dg');
@@ -162,7 +198,9 @@ export class Delegations {
           parentRunId: run.id,
           parentThreadId: ctx.thread.id,
           childAgentId: child.id,
-          idempotencyKey: this.engine.digestOf(['consult', run.id, child.id, norm(task), norm(brief)].join('\u0000')),
+          idempotencyKey: this.engine.digestOf(
+            ['consult', run.id, child.id, norm(task), norm(brief)].join('\u0000'),
+          ),
           deadlineAt: Date.now() + CONSULT_DEADLINE_MS,
         });
       } catch (err) {
@@ -178,7 +216,9 @@ export class Delegations {
           ownerId: child.ownerId,
           title: `${ctx.parent.name} → ${child.name}: ${task}`,
           visibility: privateParent ? 'private' : 'room',
-          userIds: privateParent ? [child.ownerId] : [child.ownerId, run.originUserId, ctx.parent.ownerId],
+          userIds: privateParent
+            ? [child.ownerId]
+            : [child.ownerId, run.originUserId, ctx.parent.ownerId],
           agentIds: [child.id],
           delegationId: id,
         });
@@ -212,10 +252,14 @@ export class Delegations {
     }
     if (started.length) {
       await this.engine.command(() =>
-        this.engine.postSystem(ctx.thread.id, `@${ctx.parent.name} is consulting ${started.map((s) => `@${s.child.name}`).join(', ')}.`, {
-          kind: 'delegation',
-          delegationIds: started.map((s) => s.id),
-        }),
+        this.engine.postSystem(
+          ctx.thread.id,
+          `@${ctx.parent.name} is consulting ${started.map((s) => `@${s.child.name}`).join(', ')}.`,
+          {
+            kind: 'delegation',
+            delegationIds: started.map((s) => s.id),
+          },
+        ),
       );
       for (const { id, child } of started) {
         await this.engine.waitFor(() => {
@@ -225,7 +269,15 @@ export class Delegations {
         const threadId = this.store.delegation(id)?.threadId;
         if (!threadId) continue;
         await this.engine.link
-          .request({ type: 'run.request', agentId: child.id, threadId, purpose: 'consult', triggerMessageId: null, parentRunId: run.id, delegationId: id })
+          .request({
+            type: 'run.request',
+            agentId: child.id,
+            threadId,
+            purpose: 'consult',
+            triggerMessageId: null,
+            parentRunId: run.id,
+            delegationId: id,
+          })
           .catch(async (err) => {
             await this.finish(id, 'failed', (err as Error).message);
           });
@@ -233,7 +285,11 @@ export class Delegations {
     }
     const ids = started.map((s) => s.id);
     const collect = () => ({ results: [...results, ...ids.map((id) => this.resultFor(id))] });
-    if (ids.length === 0 || ids.every((id) => FINAL.has(this.store.delegation(id)?.status ?? 'done'))) return collect();
+    if (
+      ids.length === 0 ||
+      ids.every((id) => FINAL.has(this.store.delegation(id)?.status ?? 'done'))
+    )
+      return collect();
     this.engine.runs.waitForChildren(run.id);
     await new Promise<void>((resolve) => {
       const done = () => {
@@ -250,6 +306,18 @@ export class Delegations {
     });
     this.engine.runs.childrenDone(run.id);
     return collect();
+  }
+
+  /** The hub ended a delegation this device is waiting on (a deadline): record it and move on. */
+  onHub(d: { id: string; status: string }): void {
+    if (!['expired', 'cancelled', 'failed'].includes(d.status)) return;
+    if (![...this.waiting.values()].some((w) => w.ids.includes(d.id))) return;
+    const local = this.store.delegation(d.id);
+    if (!local || FINAL.has(local.status)) return;
+    const reason = d.status === 'expired' ? 'it ran past its deadline' : d.status;
+    void this.finish(d.id, d.status as 'expired' | 'cancelled' | 'failed', reason).then(() =>
+      this.onChanged(d.id),
+    );
   }
 
   /** Called when delegation rows change on this device: a waiting run may be done. */
@@ -274,18 +342,35 @@ export class Delegations {
   }
 
   /** Ends a delegation with a reason, in shared memory and on the hub. */
-  private async finish(id: string, status: 'failed' | 'expired' | 'cancelled', error: string): Promise<void> {
+  private async finish(
+    id: string,
+    status: 'failed' | 'expired' | 'cancelled',
+    error: string,
+  ): Promise<void> {
     await this.engine
-      .command(() => this.store.casDelegation(id, ['queued', 'running', 'pending_acceptance'], { status, error, endedAt: Date.now() }))
+      .command(() =>
+        this.store.casDelegation(id, ['queued', 'running', 'pending_acceptance'], {
+          status,
+          error,
+          endedAt: Date.now(),
+        }),
+      )
       .catch(() => null);
-    if (status !== 'cancelled') await this.engine.link.request({ type: 'delegation.finish', delegationId: id, status }).catch(() => {});
+    if (status !== 'cancelled')
+      await this.engine.link
+        .request({ type: 'delegation.finish', delegationId: id, status })
+        .catch(() => {});
   }
 
   /** On the child's runner, when its consultation run starts. */
   async build(run: RunRecord, agent: Agent, room: Room): Promise<BuiltRun> {
     const d = run.delegationId ? this.store.delegation(run.delegationId) : null;
     if (!d) throw new Error('consultation not found');
-    await this.engine.command(() => this.store.casDelegation(d.id, ['queued'], { status: 'running', childRunId: run.id })).catch(() => null);
+    await this.engine
+      .command(() =>
+        this.store.casDelegation(d.id, ['queued'], { status: 'running', childRunId: run.id }),
+      )
+      .catch(() => null);
     return consultContext(this.engine, run, agent, this.store.delegation(d.id) ?? d, room);
   }
 
@@ -299,21 +384,36 @@ export class Delegations {
       try {
         findings = FindingsSchema.parse(parseJsonAnswer(outcome.text));
       } catch {
-        findings = { summary: outcome.text.slice(0, 4000), findings: [], confidence: 'low', openQuestions: [], sources: [] };
+        findings = {
+          summary: outcome.text.slice(0, 4000),
+          findings: [],
+          confidence: 'low',
+          openQuestions: [],
+          sources: [],
+        };
       }
       await this.engine.command(() => {
-        const next = this.store.casDelegation(d.id, ['queued', 'running'], { status: 'done', findings, tokens, endedAt: Date.now() });
+        const next = this.store.casDelegation(d.id, ['queued', 'running'], {
+          status: 'done',
+          findings,
+          tokens,
+          endedAt: Date.now(),
+        });
         if (next && d.threadId)
           this.engine.postSystem(
             d.threadId,
             [
               `**Findings** (${findings.confidence} confidence): ${findings.summary}`,
               ...findings.findings.map((f) => `- ${f}`),
-              ...(findings.sources.length ? ['Sources:', ...findings.sources.map((s) => `- ${s}`)] : []),
+              ...(findings.sources.length
+                ? ['Sources:', ...findings.sources.map((s) => `- ${s}`)]
+                : []),
             ].join('\n'),
           );
       });
-      await this.engine.link.request({ type: 'delegation.finish', delegationId: d.id, status: 'done' }).catch(() => {});
+      await this.engine.link
+        .request({ type: 'delegation.finish', delegationId: d.id, status: 'done' })
+        .catch(() => {});
     } else {
       await this.engine.command(() =>
         this.store.casDelegation(d.id, ['queued', 'running'], {
@@ -323,7 +423,10 @@ export class Delegations {
           endedAt: Date.now(),
         }),
       );
-      if (!outcome.stopped) await this.engine.link.request({ type: 'delegation.finish', delegationId: d.id, status: 'failed' }).catch(() => {});
+      if (!outcome.stopped)
+        await this.engine.link
+          .request({ type: 'delegation.finish', delegationId: d.id, status: 'failed' })
+          .catch(() => {});
     }
   }
 
@@ -336,7 +439,9 @@ export class Delegations {
     }
     for (const d of this.store.delegationsForParentRun(run.id)) {
       if (d.kind !== 'consult' || FINAL.has(d.status)) continue;
-      await this.engine.link.request({ type: 'delegation.cancel', delegationId: d.id }).catch(() => {});
+      await this.engine.link
+        .request({ type: 'delegation.cancel', delegationId: d.id })
+        .catch(() => {});
       await this.finish(d.id, 'cancelled', 'the asking agent stopped');
     }
   }
@@ -350,8 +455,12 @@ export class Delegations {
     const ctx = this.context(run);
     if (!ctx) throw new Error('This run cannot delegate.');
     if (ctx.thread.delegationId || ctx.thread.kind === 'task')
-      throw new Error('Agents working on an assignment or consultation may consult, but not assign.');
-    const name = String(args.agent ?? '').replace(/^@/, '').toLowerCase();
+      throw new Error(
+        'Agents working on an assignment or consultation may consult, but not assign.',
+      );
+    const name = String(args.agent ?? '')
+      .replace(/^@/, '')
+      .toLowerCase();
     const child = this.store.agentsForRoom(ctx.room.id).find((a) => a.name === name) ?? null;
     const refusal = this.refusal(run, ctx.parent, child, 'assign', ctx.room, ctx.thread);
     if (refusal || !child) throw new Error(refusal ?? 'no such agent');
@@ -363,12 +472,18 @@ export class Delegations {
       child,
       title: String(args.title ?? '').slice(0, 200) || 'Assignment',
       brief: String(args.brief ?? '').slice(0, MAX_BRIEF_CHARS),
-      shared: (Array.isArray(args.share) ? args.share.map(String) : []).filter((s) => SHAREABLE.has(s)),
+      shared: (Array.isArray(args.share) ? args.share.map(String) : []).filter((s) =>
+        SHAREABLE.has(s),
+      ),
       planTaskId: typeof args.plan_task_id === 'string' ? args.plan_task_id.toUpperCase() : null,
       notify: args.notify === true,
       originUserId: run.originUserId,
     });
-    return { id: d.id, status: d.status, note: 'Its owner must accept before work starts. Do not wait for it.' };
+    return {
+      id: d.id,
+      status: d.status,
+      note: 'Its owner must accept before work starts. Do not wait for it.',
+    };
   }
 
   /** An assignment from an accepted plan's task that names an agent ("Start branches"). */
@@ -418,12 +533,21 @@ export class Delegations {
     originUserId: string;
   }): Promise<Delegation> {
     if (input.planTaskId) {
-      const active = this.store.activeAssignment(input.planTaskId, input.child.id, input.parentThread.id);
+      const active = this.store.activeAssignment(
+        input.planTaskId,
+        input.child.id,
+        input.parentThread.id,
+      );
       if (active) return active;
     }
     const attempts = this.store
       .delegationsForRoom(input.room.id)
-      .filter((x) => x.planTaskId === input.planTaskId && x.childAgentId === input.child.id && x.parentThreadId === input.parentThread.id).length;
+      .filter(
+        (x) =>
+          x.planTaskId === input.planTaskId &&
+          x.childAgentId === input.child.id &&
+          x.parentThreadId === input.parentThread.id,
+      ).length;
     const meta = await this.engine.link.request<{ id: string }>({
       type: 'delegation.create',
       id: newId('dg'),
@@ -432,8 +556,24 @@ export class Delegations {
       parentThreadId: input.parentThread.id,
       childAgentId: input.child.id,
       idempotencyKey: input.planTaskId
-        ? this.engine.digestOf(['assign-task', input.parentThread.id, input.child.id, input.planTaskId, String(attempts)].join('\u0000'))
-        : this.engine.digestOf(['assign', input.parentRun?.id ?? input.originUserId, input.child.id, norm(input.title), norm(input.brief)].join('\u0000')),
+        ? this.engine.digestOf(
+            [
+              'assign-task',
+              input.parentThread.id,
+              input.child.id,
+              input.planTaskId,
+              String(attempts),
+            ].join('\u0000'),
+          )
+        : this.engine.digestOf(
+            [
+              'assign',
+              input.parentRun?.id ?? input.originUserId,
+              input.child.id,
+              norm(input.title),
+              norm(input.brief),
+            ].join('\u0000'),
+          ),
       deadlineAt: null,
     });
     const existing = this.store.delegation(meta.id);
@@ -460,7 +600,9 @@ export class Delegations {
         idempotencyKey: meta.id,
       });
       const owner = this.store.user(input.child.ownerId);
-      const by = input.parentAgent ? `@${input.parentAgent.name}` : this.store.user(input.originUserId)?.displayName;
+      const by = input.parentAgent
+        ? `@${input.parentAgent.name}`
+        : this.store.user(input.originUserId)?.displayName;
       this.engine.postSystem(
         input.parentThread.id,
         `${by} proposes assigning @${input.child.name}: ${input.title}. ${owner?.displayName ?? 'Its owner'} must accept.`,
@@ -475,7 +617,8 @@ export class Delegations {
     const d = this.store.delegation(delegationId);
     const child = d ? this.store.agent(d.childAgentId) : null;
     if (!d || !child || d.kind !== 'assign') return 'No such assignment.';
-    if (child.ownerId !== userId) return 'Only the agent’s owner can accept or decline its assignments.';
+    if (child.ownerId !== userId)
+      return 'Only the agent’s owner can accept or decline its assignments.';
     try {
       await this.engine.link.request({ type: 'delegation.decide', delegationId: d.id, accept });
     } catch (err) {
@@ -483,8 +626,18 @@ export class Delegations {
     }
     if (!accept) {
       await this.engine.command(() => {
-        if (!this.store.casDelegation(d.id, ['pending_acceptance'], { status: 'declined', decidedBy: userId, endedAt: Date.now() })) return;
-        this.engine.postSystem(d.parentThreadId, `${this.store.user(userId)?.displayName} declined the assignment for @${child.name}: ${d.title}`);
+        if (
+          !this.store.casDelegation(d.id, ['pending_acceptance'], {
+            status: 'declined',
+            decidedBy: userId,
+            endedAt: Date.now(),
+          })
+        )
+          return;
+        this.engine.postSystem(
+          d.parentThreadId,
+          `${this.store.user(userId)?.displayName} declined the assignment for @${child.name}: ${d.title}`,
+        );
       });
       return null;
     }
@@ -492,11 +645,22 @@ export class Delegations {
     const room = parentThread ? this.store.room(parentThread.roomId) : null;
     if (!parentThread || !room) return 'Its thread is gone.';
     const branch = await this.engine.command(() => {
-      if (!this.store.casDelegation(d.id, ['pending_acceptance'], { status: 'running', decidedBy: userId })) return null;
+      if (
+        !this.store.casDelegation(d.id, ['pending_acceptance'], {
+          status: 'running',
+          decidedBy: userId,
+        })
+      )
+        return null;
       const shared: string[] = [];
       if (d.shared.includes('decisions')) {
         const main = this.store.mainThread(room.id);
-        shared.push(...this.store.entries(main.id, ['accepted']).filter((e) => e.type === 'decision').map((e) => `- ${e.title}`));
+        shared.push(
+          ...this.store
+            .entries(main.id, ['accepted'])
+            .filter((e) => e.type === 'decision')
+            .map((e) => `- ${e.title}`),
+        );
       }
       const thread = createBranch(this.engine, {
         room,
@@ -513,7 +677,9 @@ export class Delegations {
       return thread;
     });
     if (!branch) return 'That assignment was already decided.';
-    await this.engine.waitFor(() => this.store.thread(branch.id) !== null && this.store.messages(branch.id, 1).length > 0);
+    await this.engine.waitFor(
+      () => this.store.thread(branch.id) !== null && this.store.messages(branch.id, 1).length > 0,
+    );
     const first = this.store.messages(branch.id, 1)[0] ?? null;
     await this.engine.link.request({
       type: 'run.request',
@@ -537,17 +703,28 @@ export class Delegations {
     const done = await this.engine.command(() =>
       this.store.casDelegation(d.id, ['running'], {
         status: 'done',
-        findings: { summary: reportSummary(report?.body ?? ''), findings: [], confidence: 'medium', openQuestions: [], sources: [] },
+        findings: {
+          summary: reportSummary(report?.body ?? ''),
+          findings: [],
+          confidence: 'medium',
+          openQuestions: [],
+          sources: [],
+        },
         endedAt: Date.now(),
       }),
     );
     if (!done) return;
-    await this.engine.link.request({ type: 'delegation.finish', delegationId: d.id, status: 'done' }).catch(() => {});
+    await this.engine.link
+      .request({ type: 'delegation.finish', delegationId: d.id, status: 'done' })
+      .catch(() => {});
     const parent = d.parentAgentId ? this.store.agent(d.parentAgentId) : null;
     const thread = this.store.thread(d.parentThreadId);
     if (!d.notify || !parent || !thread || parent.retiredAt !== null) return;
     const trigger = await this.engine.command(() =>
-      this.engine.postSystem(thread.id, `@${parent.name}: @${this.store.agent(d.childAgentId)?.name} reported back on “${d.title}”.`),
+      this.engine.postSystem(
+        thread.id,
+        `@${parent.name}: @${this.store.agent(d.childAgentId)?.name} reported back on “${d.title}”.`,
+      ),
     );
     await this.engine.link
       .request({
@@ -568,7 +745,9 @@ export class Delegations {
     const thread = this.store.thread(run.threadId);
     const own = this.store.delegationsForRoot(root);
     const fromThread = thread
-      ? this.store.delegationsForRoom(thread.roomId).filter((d) => d.kind === 'assign' && d.parentThreadId === run.threadId)
+      ? this.store
+          .delegationsForRoom(thread.roomId)
+          .filter((d) => d.kind === 'assign' && d.parentThreadId === run.threadId)
       : [];
     const all = new Map([...own, ...fromThread].map((d) => [d.id, d]));
     return [...all.values()].map((d) => ({
@@ -586,7 +765,11 @@ export class Delegations {
   async cancel(id: string, by: { run?: RunRecord; userId?: string }): Promise<string | null> {
     const d = this.store.delegation(id);
     if (!d) return 'No such delegation.';
-    if (by.run && (by.run.rootRunId ?? by.run.id) !== d.rootRunId && by.run.agentId !== d.parentAgentId)
+    if (
+      by.run &&
+      (by.run.rootRunId ?? by.run.id) !== d.rootRunId &&
+      by.run.agentId !== d.parentAgentId
+    )
       return 'You cannot cancel that delegation.';
     try {
       await this.engine.link.request({ type: 'delegation.cancel', delegationId: d.id });
@@ -599,7 +782,8 @@ export class Delegations {
         error: 'cancelled',
         endedAt: Date.now(),
       });
-      if (next && d.kind === 'assign' && d.threadId) this.engine.postSystem(d.threadId, 'This assignment was cancelled.');
+      if (next && d.kind === 'assign' && d.threadId)
+        this.engine.postSystem(d.threadId, 'This assignment was cancelled.');
     });
     this.onChanged(d.id);
     return null;

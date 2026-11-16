@@ -250,7 +250,9 @@ export const ledgerEntries = sqliteTable(
     source: text('source', { enum: ['person', 'scribe', 'agent', 'pasted', 'system'] })
       .notNull()
       .default('person'),
-    confidence: text('confidence', { enum: ['high', 'medium', 'low'] }).notNull().default('high'),
+    confidence: text('confidence', { enum: ['high', 'medium', 'low'] })
+      .notNull()
+      .default('high'),
     supersedes: text('supersedes'),
     validUntil: integer('valid_until'),
     dueAt: integer('due_at'),

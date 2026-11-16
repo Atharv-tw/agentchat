@@ -18,7 +18,7 @@ import { resolveMentions } from './commands';
 import { type BuiltRun, replyContext, reportContext } from './context';
 import * as t from './db/schema';
 import type { Delegations } from './delegation';
-import { scopeOf, type Engine } from './engine';
+import { type Engine, scopeOf } from './engine';
 import { newId } from './ids';
 import { currentRev, memoryOps } from './replica';
 import { Scribe } from './scribe';
@@ -43,7 +43,10 @@ type Active = {
   threadId: string;
   tools: string[];
   /** Runs this device started on its own: the scribe and report drafts. */
-  local: null | { kind: 'scribe'; roomId: string; uptoSeq: number; checkpoint: number } | { kind: 'report'; jobId: string };
+  local:
+    | null
+    | { kind: 'scribe'; roomId: string; uptoSeq: number; checkpoint: number }
+    | { kind: 'report'; jobId: string };
   lastActivity: number;
 };
 
@@ -72,11 +75,24 @@ export class AgentWork {
     private readonly opts: { scribeRuntime?: RuntimeId | null; log?: (line: string) => void } = {},
   ) {
     this.scribe = new Scribe(engine, (thread, uptoSeq) => this.launchScribe(thread, uptoSeq));
-    engine.onRunStart = (msg) => void this.onRunStart(msg).catch((err) => this.log(`run start failed: ${(err as Error).stack}`));
+    engine.onRunStart = (msg) =>
+      void this.onRunStart(msg).catch((err) =>
+        this.log(`run start failed: ${(err as Error).stack}`),
+      );
     engine.onRunAbort = (runId) => host.abort(runId);
     engine.onApprovalDecision = (id, allow) => host.decide(id, allow);
     engine.onApplied = (ops, ev) => this.onApplied(ops, ev);
     engine.onReady = () => void this.ready();
+    engine.onDelegationMeta = (d) => delegations.onHub(d);
+    engine.onMeta = (change) => {
+      // A room of ours appeared (or changed): take its scribe if nobody has.
+      if (
+        change.op === 'room' &&
+        change.room.ownerId === engine.me?.id &&
+        !this.leases.has(change.room.id)
+      )
+        void this.leaseTick();
+    };
     // A runner approves its own person's new devices it was paired for? No: only browsers approve.
   }
 
@@ -109,7 +125,11 @@ export class AgentWork {
       this.leaseTimer = setInterval(() => void this.leaseTick(), LEASE_EVERY_MS);
       (this.leaseTimer as { unref?: () => void }).unref?.();
     }
-    for (const job of this.engine.db.select().from(t.userJobs).where(eq(t.userJobs.status, 'waiting')).all())
+    for (const job of this.engine.db
+      .select()
+      .from(t.userJobs)
+      .where(eq(t.userJobs.status, 'waiting'))
+      .all())
       void this.runJob(job.id);
   }
 
@@ -123,7 +143,11 @@ export class AgentWork {
     for (const room of this.store.roomsFor(me.id)) {
       if (room.ownerId !== me.id || room.settings.scribe === 'off') continue;
       try {
-        const lease = await this.engine.link.request<{ token: number; expiresAt: number; checkpoint: number }>({
+        const lease = await this.engine.link.request<{
+          token: number;
+          expiresAt: number;
+          checkpoint: number;
+        }>({
           type: 'lease.acquire',
           roomId: room.id,
         });
@@ -131,7 +155,8 @@ export class AgentWork {
         this.leases.set(room.id, lease);
         if (fresh) {
           // Catch up on whatever happened while nobody held the scribe.
-          for (const th of this.store.threadsForRoom(room.id)) if (this.scribe.enabled(th)) this.scribe.noteMessage(th);
+          for (const th of this.store.threadsForRoom(room.id))
+            if (this.scribe.enabled(th)) this.scribe.noteMessage(th);
         }
       } catch {
         this.leases.delete(room.id);
@@ -141,7 +166,10 @@ export class AgentWork {
 
   private runtimeFor(): RuntimeId | null {
     const statuses = this.statuses;
-    if (this.opts.scribeRuntime) return statuses.some((r) => r.id === this.opts.scribeRuntime && r.ok) ? this.opts.scribeRuntime : null;
+    if (this.opts.scribeRuntime)
+      return statuses.some((r) => r.id === this.opts.scribeRuntime && r.ok)
+        ? this.opts.scribeRuntime
+        : null;
     if (statuses.some((r) => r.id === 'claude' && r.ok)) return 'claude';
     if (statuses.some((r) => r.id === 'fake' && r.ok)) return 'fake';
     return null;
@@ -166,7 +194,12 @@ export class AgentWork {
       agent,
       threadId: thread.id,
       tools: [],
-      local: { kind: 'scribe', roomId: thread.roomId, uptoSeq: built.uptoSeq, checkpoint: this.engine.applied(thread.roomId) },
+      local: {
+        kind: 'scribe',
+        roomId: thread.roomId,
+        uptoSeq: built.uptoSeq,
+        checkpoint: this.engine.applied(thread.roomId),
+      },
       lastActivity: 0,
     });
     this.host.start(this.startMessage(run, agent, built, null));
@@ -200,7 +233,12 @@ export class AgentWork {
     };
   }
 
-  private startMessage(run: RunRecord, agent: Agent, built: BuiltRun, resumeSessionId: string | null): RunStart {
+  private startMessage(
+    run: RunRecord,
+    agent: Agent,
+    built: BuiltRun,
+    resumeSessionId: string | null,
+  ): RunStart {
     return {
       type: 'run.start',
       purpose: run.purpose,
@@ -229,9 +267,15 @@ export class AgentWork {
     if (head - last < SNAPSHOT_EVERY && Date.now() - lastAt < SNAPSHOT_MAX_AGE_MS) return;
     const room = this.store.room(roomId);
     if (!room) return;
-    const threads = this.store.threadsForRoom(roomId).filter((th) => scopeOf(th) === roomScope(roomId)).map((th) => th.id);
+    const threads = this.store
+      .threadsForRoom(roomId)
+      .filter((th) => scopeOf(th) === roomScope(roomId))
+      .map((th) => th.id);
     const ops = memoryOps(this.engine.db, threads);
-    const revs = ops.map((op) => ({ id: `${op.t}:${op.k}`, rev: currentRev(this.engine.db, `${op.t}:${op.k}`) }));
+    const revs = ops.map((op) => ({
+      id: `${op.t}:${op.k}`,
+      rev: currentRev(this.engine.db, `${op.t}:${op.k}`),
+    }));
     const epoch = this.engine.scopeEpoch(roomScope(roomId));
     const key = keys.key(roomScope(roomId), epoch);
     if (!key) return;
@@ -240,7 +284,14 @@ export class AgentWork {
     const ct = encrypt(key, JSON.stringify({ uptoSeq: head, ops, revs }), aad);
     const id = keys.identity();
     try {
-      await this.engine.link.request({ type: 'snapshot.put', roomId, uptoSeq: head, epoch, ct, sig: sign(id.keys.signSec, `${aad}\n${ct}`) });
+      await this.engine.link.request({
+        type: 'snapshot.put',
+        roomId,
+        uptoSeq: head,
+        epoch,
+        ct,
+        sig: sign(id.keys.signSec, `${aad}\n${ct}`),
+      });
       keys.set(`snapshot:${roomId}`, String(head));
       keys.set(`snapshotAt:${roomId}`, String(Date.now()));
     } catch (err) {
@@ -259,7 +310,8 @@ export class AgentWork {
         const m = this.store.message(op.k);
         const thread = m ? this.store.thread(m.threadId) : null;
         if (!m || !thread) continue;
-        if (m.card && (m.card as { kind: string }).kind === 'scribe') this.scribe.run(thread.id, true);
+        if (m.card && (m.card as { kind: string }).kind === 'scribe')
+          this.scribe.run(thread.id, true);
         else if (m.authorKind !== 'system') this.scribe.noteMessage(thread);
       }
       if (op.t === 'delegations') this.delegations.onChanged(op.k);
@@ -277,7 +329,11 @@ export class AgentWork {
     if (!job || job.status !== 'waiting') return;
     try {
       await this.engine.command(() => {
-        this.engine.db.update(t.userJobs).set({ status: 'done' }).where(eq(t.userJobs.id, jobId)).run();
+        this.engine.db
+          .update(t.userJobs)
+          .set({ status: 'done' })
+          .where(eq(t.userJobs.id, jobId))
+          .run();
       });
     } catch {
       return; // another of their runners took it
@@ -291,14 +347,24 @@ export class AgentWork {
     const runtime = this.runtimeFor();
     if (!runtime) {
       await this.engine.command(() =>
-        this.engine.postSystem(thread.id, 'Reports are drafted with Claude on your computer, which isn’t set up. Write the report yourself instead.'),
+        this.engine.postSystem(
+          thread.id,
+          'Reports are drafted with Claude on your computer, which isn’t set up. Write the report yourself instead.',
+        ),
       );
       return;
     }
     const agent = this.store.scribeFor(thread.roomId, runtime, this.engine.me!.id);
     const built = reportContext(this.engine, agent, thread);
     const run = this.localRun(agent, thread, 'report');
-    this.active.set(run.id, { run, agent, threadId: thread.id, tools: [], local: { kind: 'report', jobId }, lastActivity: 0 });
+    this.active.set(run.id, {
+      run,
+      agent,
+      threadId: thread.id,
+      tools: [],
+      local: { kind: 'report', jobId },
+      lastActivity: 0,
+    });
     this.host.start(this.startMessage(run, agent, built, null));
   }
 
@@ -317,12 +383,16 @@ export class AgentWork {
     const run = this.store.run(r.id)!;
     const thread0 = this.store.thread(r.threadId);
     // The message it answers must be here before the prompt is built.
-    if (thread0) await this.engine.waitFor(() => this.engine.applied(thread0.roomId) >= r.triggerSeq, 15_000);
+    if (thread0)
+      await this.engine.waitFor(() => this.engine.applied(thread0.roomId) >= r.triggerSeq, 15_000);
     const thread = this.store.thread(r.threadId);
     const room = thread ? this.store.room(thread.roomId) : null;
     const agent = this.store.refreshAgentPrivate(r.agentId) ?? this.store.agent(r.agentId);
     if (!thread || !room || !agent) {
-      await this.update(run.id, { status: 'failed', error: 'This computer has no copy of that chat yet.' });
+      await this.update(run.id, {
+        status: 'failed',
+        error: 'This computer has no copy of that chat yet.',
+      });
       return;
     }
     let built: BuiltRun;
@@ -332,29 +402,59 @@ export class AgentWork {
           ? await this.delegations.build(run, agent, room)
           : replyContext(this.engine, run, agent, thread, room, msg.resumeSessionId !== null);
     } catch (err) {
-      await this.update(run.id, { status: 'failed', error: `Could not build its context: ${(err as Error).message}` });
+      await this.update(run.id, {
+        status: 'failed',
+        error: `Could not build its context: ${(err as Error).message}`,
+      });
       return;
     }
-    this.active.set(run.id, { run, agent, threadId: thread.id, tools: built.tools, local: null, lastActivity: 0 });
-    void this.saveContext(run.id, built, msg.resumeSessionId);
+    this.active.set(run.id, {
+      run,
+      agent,
+      threadId: thread.id,
+      tools: built.tools,
+      local: null,
+      lastActivity: 0,
+    });
+    void this.saveContext(
+      run.id,
+      built,
+      built.session === 'stateless' ? null : msg.resumeSessionId,
+    );
     this.host.start(this.startMessage(run, agent, built, msg.resumeSessionId));
   }
 
   /** Keeps what the run was given, on its owner's own stream, for the Context inspector. */
-  private async saveContext(runId: string, built: BuiltRun, resumeSessionId: string | null): Promise<void> {
+  private async saveContext(
+    runId: string,
+    built: BuiltRun,
+    resumeSessionId: string | null,
+  ): Promise<void> {
     const prompt = `${built.systemPrompt}\n\n---\n\n${resumeSessionId ? (built.resumePrompt ?? built.prompt) : built.prompt}`;
     await this.engine
       .command(() => {
         const db = this.engine.db;
-        db.insert(t.runContexts).values({ runId, manifest: built.manifest, prompt }).onConflictDoNothing().run();
+        db.insert(t.runContexts)
+          .values({ runId, manifest: built.manifest, prompt })
+          .onConflictDoNothing()
+          .run();
         const old = db.select({ id: t.runContexts.runId }).from(t.runContexts).all();
-        for (const o of old.slice(0, Math.max(0, old.length - KEEP_CONTEXTS))) db.delete(t.runContexts).where(eq(t.runContexts.runId, o.id)).run();
+        for (const o of old.slice(0, Math.max(0, old.length - KEEP_CONTEXTS)))
+          db.delete(t.runContexts).where(eq(t.runContexts.runId, o.id)).run();
       })
       .catch(() => {});
   }
 
-  private update(runId: string, patch: Omit<Extract<import('@agentchat/protocol').DeviceRequest, { type: 'run.update' }>, 'type' | 'runId'>): Promise<unknown> {
-    return this.engine.link.request({ type: 'run.update', runId, ...patch }).catch((err) => this.log(`run.update: ${(err as Error).message}`));
+  private update(
+    runId: string,
+    patch: Omit<
+      Extract<import('@agentchat/protocol').DeviceRequest, { type: 'run.update' }>,
+      'type' | 'runId'
+    >,
+  ): Promise<unknown> {
+    return this.engine.link
+      .request({ type: 'run.update', runId, ...patch })
+      .catch((err) => this.log(`run.update: ${(err as Error).message}`));
   }
 
   /** Messages from the runtimes, as the bridge's Runner sends them. */
@@ -371,16 +471,27 @@ export class AgentWork {
         const e = msg.event;
         if (e.type === 'text_delta') {
           const ct = this.engine.sealFrame(a.threadId, msg.runId, e.text);
-          if (ct) await this.engine.link.request({ type: 'stream.frame', runId: msg.runId, ct }).catch(() => {});
+          if (ct)
+            await this.engine.link
+              .request({ type: 'stream.frame', runId: msg.runId, ct })
+              .catch(() => {});
         } else if (e.type === 'activity') {
           if (Date.now() - a.lastActivity < 800) return;
           a.lastActivity = Date.now();
           await this.update(msg.runId, { status: 'running', activity: e.summary });
         } else if (e.type === 'usage') {
           a.run = { ...a.run, usage: e.usage, contextFill: e.contextFill };
-          await this.update(msg.runId, { status: 'running', usage: e.usage, contextFill: e.contextFill });
+          await this.update(msg.runId, {
+            status: 'running',
+            usage: e.usage,
+            contextFill: e.contextFill,
+          });
         } else if (e.type === 'session') {
-          await this.update(msg.runId, { status: 'running', sessionId: e.sessionId, authSource: e.authSource });
+          await this.update(msg.runId, {
+            status: 'running',
+            sessionId: e.sessionId,
+            authSource: e.authSource,
+          });
         }
         return;
       }
@@ -391,10 +502,15 @@ export class AgentWork {
         await this.finished(msg.runId, { ok: false, error: msg.error, stopped: msg.stopped }, null);
         return;
       case 'approval.request': {
-        const ct = this.engine.sealForMe(JSON.stringify({ tool: msg.tool, summary: msg.summary }), `agentchat/approval/v1\n${msg.approvalId}`);
-        await this.engine.link.request({ type: 'approval.request', runId: msg.runId, approvalId: msg.approvalId, ct }).catch(() => {
-          this.host.decide(msg.approvalId, false);
-        });
+        const ct = this.engine.sealForMe(
+          JSON.stringify({ tool: msg.tool, summary: msg.summary }),
+          `agentchat/approval/v1\n${msg.approvalId}`,
+        );
+        await this.engine.link
+          .request({ type: 'approval.request', runId: msg.runId, approvalId: msg.approvalId, ct })
+          .catch(() => {
+            this.host.decide(msg.approvalId, false);
+          });
         return;
       }
       case 'tool.call': {
@@ -407,7 +523,14 @@ export class AgentWork {
           let result: unknown;
           let pending: Promise<unknown> | null = null;
           await this.engine.command(() => {
-            const out = runHubTool(this.engine, this.delegations, a.run, a.tools, msg.name, msg.args);
+            const out = runHubTool(
+              this.engine,
+              this.delegations,
+              a.run,
+              a.tools,
+              msg.name,
+              msg.args,
+            );
             if (out.sync) result = out.result;
             else pending = out.result;
           });
@@ -423,7 +546,11 @@ export class AgentWork {
     }
   }
 
-  private async finished(runId: string, outcome: RunOutcome, done: Extract<BridgeToHub, { type: 'run.done' }> | null): Promise<void> {
+  private async finished(
+    runId: string,
+    outcome: RunOutcome,
+    done: Extract<BridgeToHub, { type: 'run.done' }> | null,
+  ): Promise<void> {
     const a = this.active.get(runId);
     this.active.delete(runId);
     if (!a) return;
@@ -438,7 +565,9 @@ export class AgentWork {
             if (outcome.ok) this.scribe.apply(thread, local.uptoSeq, outcome.text);
             else this.scribe.failed(thread, outcome);
           },
-          lease ? { lease: { roomId: local.roomId, token: lease.token, checkpoint: local.checkpoint } } : {},
+          lease
+            ? { lease: { roomId: local.roomId, token: lease.token, checkpoint: local.checkpoint } }
+            : {},
         );
       } catch (err) {
         this.scribe.done(thread.id);
@@ -448,7 +577,10 @@ export class AgentWork {
       return;
     }
     if (a.local?.kind === 'report') {
-      if (thread) await this.engine.command(() => reportFinished(this.engine, a.run, outcome)).catch(() => {});
+      if (thread)
+        await this.engine
+          .command(() => reportFinished(this.engine, a.run, outcome))
+          .catch(() => {});
       return;
     }
     const run = { ...a.run, usage: done?.usage ?? a.run.usage };
@@ -461,7 +593,9 @@ export class AgentWork {
         .command(() => {
           if (outcome.ok) {
             const text = outcome.text.trim() || '_(finished without a message)_';
-            const mentioned = room ? resolveMentions(this.engine, text, thread, room, false, a.agent.id) : [];
+            const mentioned = room
+              ? resolveMentions(this.engine, text, thread, room, false, a.agent.id)
+              : [];
             this.store.addMessage({
               threadId: thread.id,
               authorKind: 'agent',
@@ -486,7 +620,14 @@ export class AgentWork {
     }
     await this.update(runId, {
       status: outcome.ok ? 'done' : outcome.stopped ? 'stopped' : 'failed',
-      ...(done ? { usage: done.usage, contextFill: done.contextFill, sessionId: done.sessionId, authSource: done.authSource } : {}),
+      ...(done
+        ? {
+            usage: done.usage,
+            contextFill: done.contextFill,
+            sessionId: done.sessionId,
+            authSource: done.authSource,
+          }
+        : {}),
       error: outcome.ok ? null : outcome.error,
     });
   }

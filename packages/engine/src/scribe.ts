@@ -1,8 +1,7 @@
 import { parseJsonAnswer, ScribeOutput } from '@agentchat/core';
 import type { Agent, LedgerType, Thread } from '@agentchat/protocol';
-import type { HubApi } from './api';
+import type { HubApi, RunOutcome } from './api';
 import { type BuiltRun, scribeContext } from './context';
-import type { RunOutcome } from './api';
 
 /** Unsummarised messages that make the scribe run at once. */
 export const SCRIBE_EVERY = 15;
@@ -61,10 +60,12 @@ export class Scribe {
   run(threadId: string, force = false): string | null {
     const thread = this.hub.store.thread(threadId);
     if (!thread || !this.enabled(thread)) return 'The scribe does not keep notes here.';
-    if (!force && (this.backoffUntil.get(threadId) ?? 0) > Date.now()) return 'The scribe failed recently and is resting.';
+    if (!force && (this.backoffUntil.get(threadId) ?? 0) > Date.now())
+      return 'The scribe failed recently and is resting.';
     if (this.running.has(threadId)) return null;
     const after = this.hub.store.currentSummary(threadId)?.uptoSeq ?? 0;
-    if (this.hub.store.chatCountAfter(threadId, after) === 0) return 'The scribe is already up to date.';
+    if (this.hub.store.chatCountAfter(threadId, after) === 0)
+      return 'The scribe is already up to date.';
     const problem = this.launch(thread, this.hub.store.maxSeq(threadId));
     if (!problem) this.running.add(threadId);
     return problem;
@@ -78,7 +79,8 @@ export class Scribe {
   failed(thread: Thread, outcome: Extract<RunOutcome, { ok: false }>): void {
     this.running.delete(thread.id);
     this.backoffUntil.set(thread.id, Date.now() + BACKOFF_MS);
-    if (!outcome.stopped) this.hub.postSystem(thread.id, `The scribe couldn't update its notes: ${outcome.error}`);
+    if (!outcome.stopped)
+      this.hub.postSystem(thread.id, `The scribe couldn't update its notes: ${outcome.error}`);
   }
 
   done(threadId: string): void {
@@ -93,7 +95,10 @@ export class Scribe {
       out = ScribeOutput.parse(parseJsonAnswer(text));
     } catch (err) {
       this.backoffUntil.set(thread.id, Date.now() + BACKOFF_MS);
-      this.hub.postSystem(thread.id, `The scribe's notes were unreadable: ${(err as Error).message.slice(0, 200)}`);
+      this.hub.postSystem(
+        thread.id,
+        `The scribe's notes were unreadable: ${(err as Error).message.slice(0, 200)}`,
+      );
       return;
     }
     this.backoffUntil.delete(thread.id);
@@ -110,17 +115,26 @@ export class Scribe {
       const key = `${prop.type}:${prop.title.trim().toLowerCase()}`;
       if (existing.has(key)) continue;
       existing.add(key);
-      const sources = prop.sourceSeqs.map((s) => bySeq.get(s)).filter((m): m is NonNullable<typeof m> => Boolean(m));
+      const sources = prop.sourceSeqs
+        .map((s) => bySeq.get(s))
+        .filter((m): m is NonNullable<typeof m> => Boolean(m));
       const fromPeople = sources.filter((m) => m.authorKind === 'human');
       // A note backed only by a long paste or a quote isn't trusted like something people said.
-      const pasted = fromPeople.length > 0 && fromPeople.every((m) => m.body.length > 1500 || /^\s*>/m.test(m.body));
-      const assignee = prop.assignee ? this.hub.store.userByHandle(prop.assignee.replace(/^@/, '')) : null;
+      const pasted =
+        fromPeople.length > 0 &&
+        fromPeople.every((m) => m.body.length > 1500 || /^\s*>/m.test(m.body));
+      const assignee = prop.assignee
+        ? this.hub.store.userByHandle(prop.assignee.replace(/^@/, ''))
+        : null;
       const entry = this.hub.store.addEntry({
         roomId: room.id,
         threadId: thread.id,
         type: prop.type as LedgerType,
         title: prop.title,
-        body: prop.type === 'revision' && prop.planSection ? `(${prop.planSection}) ${prop.body}` : prop.body,
+        body:
+          prop.type === 'revision' && prop.planSection
+            ? `(${prop.planSection}) ${prop.body}`
+            : prop.body,
         // Notes go straight into memory; people take back the wrong ones. Still waiting for a
         // person: changes to a plan (they rewrite a doc everyone shares), decisions only agents'
         // messages support, and anything resting on pasted text.
@@ -150,7 +164,9 @@ export class Scribe {
     }
     for (const r of out.superseded ?? []) {
       const old = this.hub.store.entry(r.entryId);
-      const replacement = created.map((id) => this.hub.store.entry(id)).find((e) => e?.title === r.byTitle);
+      const replacement = created
+        .map((id) => this.hub.store.entry(id))
+        .find((e) => e?.title === r.byTitle);
       if (!old || old.threadId !== thread.id || !replacement) continue;
       this.hub.store.supersede(old.id, replacement.id);
     }

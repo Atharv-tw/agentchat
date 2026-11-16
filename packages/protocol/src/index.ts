@@ -1,3 +1,3 @@
 export * from './entities';
-export * from './ws';
 export * from './sync';
+export * from './ws';

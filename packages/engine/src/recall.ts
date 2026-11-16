@@ -46,7 +46,12 @@ function scopeThreads(store: Store, thread: Thread): string[] {
  * The memory entries worth putting in front of an agent answering `text` in `thread`: keyed
  * matches first, then text matches, newest and most used first, within `maxChars`.
  */
-export function recall(hub: { store: Store }, thread: Thread, text: string, maxChars: number): LedgerEntry[] {
+export function recall(
+  hub: { store: Store },
+  thread: Thread,
+  text: string,
+  maxChars: number,
+): LedgerEntry[] {
   const store = hub.store;
   const threads = scopeThreads(store, thread);
   const all = threads
@@ -86,7 +91,9 @@ export function recall(hub: { store: Store }, thread: Thread, text: string, maxC
     (e.confidence === 'high' ? 1 : e.confidence === 'low' ? -1 : 0) +
     Math.min(e.useCount, 5) * 0.2;
   const ranked = [...hits.values()].sort(
-    (a, b) => b.score + boost(b.entry) - (a.score + boost(a.entry)) || b.entry.updatedAt - a.entry.updatedAt,
+    (a, b) =>
+      b.score + boost(b.entry) - (a.score + boost(a.entry)) ||
+      b.entry.updatedAt - a.entry.updatedAt,
   );
   const out: LedgerEntry[] = [];
   let used = 0;
@@ -109,9 +116,18 @@ export function touch(store: Store, ids: string[]): void {
   for (const id of ids) stmt.run(now, id);
 }
 
-function log(store: Store, roomId: string, query: string, kind: 'search' | 'recall', best: number | null, hits: number): void {
+function log(
+  store: Store,
+  roomId: string,
+  query: string,
+  kind: 'search' | 'recall',
+  best: number | null,
+  hits: number,
+): void {
   store.db.$driver
-    .prepare('INSERT INTO search_log (room_id, query, kind, best, hits, at) VALUES (?, ?, ?, ?, ?, ?)')
+    .prepare(
+      'INSERT INTO search_log (room_id, query, kind, best, hits, at) VALUES (?, ?, ?, ?, ?, ?)',
+    )
     .run(roomId, query.slice(0, 300), kind, best, hits, Date.now());
 }
 
@@ -149,15 +165,32 @@ export function memorySearch(hub: HubApi, run: RunRecord, query: string, limit: 
     `SELECT m.thread_id, m.seq, snippet(fts_messages, 0, '[', ']', '…', 12) AS snip, bm25(fts_messages) AS rank FROM fts_messages
      JOIN messages m ON m.rowid = fts_messages.rowid WHERE fts_messages MATCH ? ORDER BY rank LIMIT 60`,
   ).filter((r) => r.thread_id === thread.id);
-  const best = (rows: Record<string, unknown>[]) => (rows.length ? (-Number(rows[0]!.rank)).toFixed(1) : '—');
-  log(store, thread.roomId, query, 'search', memory.length ? -Number(memory[0]!.rank) : null, memory.length + docs.length + messages.length);
-  if (memory.length) touch(store, memory.slice(0, limit).map((r) => String(r.id)));
+  const best = (rows: Record<string, unknown>[]) =>
+    rows.length ? (-Number(rows[0]!.rank)).toFixed(1) : '—';
+  log(
+    store,
+    thread.roomId,
+    query,
+    'search',
+    memory.length ? -Number(memory[0]!.rank) : null,
+    memory.length + docs.length + messages.length,
+  );
+  if (memory.length)
+    touch(
+      store,
+      memory.slice(0, limit).map((r) => String(r.id)),
+    );
   const lines: string[] = [];
   lines.push(`## Memory (best ${best(memory)})`);
-  lines.push(...(memory.slice(0, limit).map((r) => `- [${r.type}${r.status === 'done' ? ', done' : ''}] ${r.title}`) || []));
+  lines.push(
+    ...(memory
+      .slice(0, limit)
+      .map((r) => `- [${r.type}${r.status === 'done' ? ', done' : ''}] ${r.title}`) || []),
+  );
   if (!memory.length) lines.push('- nothing');
   lines.push(`## Docs (best ${best(docs)})`);
-  for (const r of docs.slice(0, limit)) lines.push(`- ${store.doc(String(r.doc_id))?.title}: ${r.snip}`);
+  for (const r of docs.slice(0, limit))
+    lines.push(`- ${store.doc(String(r.doc_id))?.title}: ${r.snip}`);
   if (!docs.length) lines.push('- nothing');
   lines.push(`## Messages in this chat (best ${best(messages)})`);
   for (const r of messages.slice(0, limit)) lines.push(`- [#${r.seq}] ${r.snip}`);

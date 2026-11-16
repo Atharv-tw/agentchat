@@ -1,7 +1,7 @@
 #!/usr/bin/env -S npx tsx
 import { fileURLToPath } from 'node:url';
 import type { RuntimeId } from '@agentchat/protocol';
-import { dbPath, devUser, deviceName, home, hubUrl, pairCode } from './config';
+import { dbPath, deviceName, devUser, home, hubUrl, pairCode } from './config';
 import { ClaudeRuntime } from './runtimes/claude';
 import { CodexRuntime } from './runtimes/codex';
 import { FakeRuntime } from './runtimes/fake';

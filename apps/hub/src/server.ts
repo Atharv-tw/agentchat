@@ -107,5 +107,6 @@ function serveWeb(app: FastifyInstance, dir: string): void {
 
 /** Makes sure the dev users exist. */
 function seedDev(store: Store, devUsers: ServerOptions['devUsers']): void {
-  for (const u of devUsers) if (!store.userByHandle(u.handle)) store.createUser(u.handle, u.displayName);
+  for (const u of devUsers)
+    if (!store.userByHandle(u.handle)) store.createUser(u.handle, u.displayName);
 }

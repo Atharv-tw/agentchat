@@ -23,7 +23,10 @@ export const ScribeOutput = z.object({
   ),
   resolved: z.array(z.object({ entryId: z.string(), resolution: z.string() })).default([]),
   /** Existing entries a new proposal replaces (a changed decision), by the new one's title. */
-  superseded: z.array(z.object({ entryId: z.string(), byTitle: z.string() })).nullable().optional(),
+  superseded: z
+    .array(z.object({ entryId: z.string(), byTitle: z.string() }))
+    .nullable()
+    .optional(),
 });
 export type ScribeOutput = z.infer<typeof ScribeOutput>;
 
@@ -44,7 +47,10 @@ export const SCRIBE_JSON_SCHEMA = {
           type: { enum: ['decision', 'task', 'fact', 'question', 'risk', 'revision', 'promise'] },
           title: { type: 'string' },
           body: { type: 'string' },
-          assignee: { type: ['string', 'null'], description: 'Handle of the person, for tasks and promises' },
+          assignee: {
+            type: ['string', 'null'],
+            description: 'Handle of the person, for tasks and promises',
+          },
           planSection: { type: ['string', 'null'], description: 'Plan heading, for revisions' },
           sourceSeqs: { type: 'array', items: { type: 'integer' } },
           keys: {

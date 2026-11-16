@@ -1,3 +1,4 @@
+import type { Templates } from '@agentchat/core';
 import {
   type BuiltContext,
   buildContext,
@@ -23,7 +24,6 @@ import type {
 import { mentionedDocs } from './docs';
 import { recall, touch } from './recall';
 import type { RunRecord, Store } from './store';
-import type { Templates } from '@agentchat/core';
 
 /** Total input budget per template, in tokens. Room agents are stateless, so this is the ceiling. */
 const BUDGETS: Record<string, number> = { planner: 30_000, evaluator: 40_000 };
@@ -136,15 +136,23 @@ export function roomBrief(ctx: Ctx, thread: Thread): string[] {
   if (plan) {
     const v = ctx.store.version(plan.id);
     const goal = v ? /##\s*Goal\s*\n([\s\S]*?)(?:\n##\s|$)/.exec(v.body)?.[1]?.trim() : null;
-    lines.push(`Plan: ${plan.title}${plan.acceptedVersion ? ' (accepted)' : ' (draft)'}${goal ? ` — ${goal.slice(0, 300)}` : ''}`);
+    lines.push(
+      `Plan: ${plan.title}${plan.acceptedVersion ? ' (accepted)' : ' (draft)'}${goal ? ` — ${goal.slice(0, 300)}` : ''}`,
+    );
   }
-  const decisions = entries.filter((e) => e.type === 'decision').sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8);
+  const decisions = entries
+    .filter((e) => e.type === 'decision')
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, 8);
   if (decisions.length) lines.push(`Decided: ${decisions.map((e) => e.title).join('; ')}`);
   const tasks = entries.filter((e) => e.type === 'task').slice(0, 10);
   if (tasks.length)
     lines.push(
       `Open tasks: ${tasks
-        .map((e) => `${e.title}${e.assigneeId ? ` (@${ctx.store.user(e.assigneeId)?.handle ?? '?'})` : ''}`)
+        .map(
+          (e) =>
+            `${e.title}${e.assigneeId ? ` (@${ctx.store.user(e.assigneeId)?.handle ?? '?'})` : ''}`,
+        )
         .join('; ')}`,
     );
   const promises = entries.filter((e) => e.type === 'promise').slice(0, 6);
@@ -154,7 +162,8 @@ export function roomBrief(ctx: Ctx, thread: Thread): string[] {
     );
   const waiting = entries.filter((e) => e.type === 'conflict').slice(0, 4);
   if (waiting.length) lines.push(`Waiting for a person: ${waiting.map((e) => e.title).join('; ')}`);
-  const summary = ctx.store.currentSummary(main.id)?.body || ctx.store.summaries(main.id).at(-1)?.body;
+  const summary =
+    ctx.store.currentSummary(main.id)?.body || ctx.store.summaries(main.id).at(-1)?.body;
   if (summary) lines.push(`So far: ${summary}`);
   return lines.length ? [lines.join('\n')] : [];
 }
@@ -278,8 +287,16 @@ export function replyContext(
   });
   // Memory recall: entries about what this message mentions, then the best text matches.
   const askedFor = run.triggerMessageId ? ctx.store.message(run.triggerMessageId) : null;
-  const recalled = recall(ctx, thread, `${askedFor?.body ?? ''}\n${thread.title}`, full ? 10_000 : 5_000);
-  touch(ctx.store, recalled.map((e) => e.id));
+  const recalled = recall(
+    ctx,
+    thread,
+    `${askedFor?.body ?? ''}\n${thread.title}`,
+    full ? 10_000 : 5_000,
+  );
+  touch(
+    ctx.store,
+    recalled.map((e) => e.id),
+  );
   sections.push({
     name: 'ledger',
     title: 'Memory that matters here',

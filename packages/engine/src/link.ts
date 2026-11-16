@@ -13,7 +13,11 @@ type Socket = {
 
 export type SocketFactory = (url: string) => Socket;
 
-type Pending = { resolve: (v: unknown) => void; reject: (e: LinkError) => void; timer: ReturnType<typeof setTimeout> };
+type Pending = {
+  resolve: (v: unknown) => void;
+  reject: (e: LinkError) => void;
+  timer: ReturnType<typeof setTimeout>;
+};
 
 export class LinkError extends Error {
   constructor(
@@ -121,5 +125,10 @@ export class Link {
   close(): void {
     this.closed = true;
     this.ws?.close();
+  }
+
+  /** Drops the connection as a network failure would; it reconnects by itself. */
+  drop(): void {
+    this.ws?.close(4999, 'dropped');
   }
 }

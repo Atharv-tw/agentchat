@@ -38,7 +38,8 @@ export async function startRunner(opts: RunnerOptions) {
   const delegations = new Delegations(engine);
   const statuses = async (): Promise<RuntimeStatus[]> => {
     const list = await Promise.all([...opts.runtimes.values()].map((r) => r.check()));
-    if (!opts.runtimes.has('codex')) list.push({ id: 'codex', ok: false, detail: 'Not set up yet' });
+    if (!opts.runtimes.has('codex'))
+      list.push({ id: 'codex', ok: false, detail: 'Not set up yet' });
     return list;
   };
   let work: AgentWork | null = null;

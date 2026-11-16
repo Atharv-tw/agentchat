@@ -1,9 +1,6 @@
 import { entityKind } from 'drizzle-orm';
 import { BetterSQLiteSession } from 'drizzle-orm/better-sqlite3/session';
-import {
-  createTableRelationsHelpers,
-  extractTablesRelationalConfig,
-} from 'drizzle-orm/relations';
+import { createTableRelationsHelpers, extractTablesRelationalConfig } from 'drizzle-orm/relations';
 import { BaseSQLiteDatabase, SQLiteSyncDialect } from 'drizzle-orm/sqlite-core';
 import { MIGRATIONS } from './migrations';
 import * as schema from './schema';
@@ -27,7 +24,11 @@ export interface DriverStatement {
   values(...params: unknown[]): unknown[][];
 }
 
-class LocalDatabase extends BaseSQLiteDatabase<'sync', { changes: number | bigint }, typeof schema> {
+class LocalDatabase extends BaseSQLiteDatabase<
+  'sync',
+  { changes: number | bigint },
+  typeof schema
+> {
   static override readonly [entityKind] = 'AgentchatLocalDatabase';
 }
 
@@ -137,7 +138,9 @@ export const META_CAPTURED: Record<string, string[]> = {
 };
 
 const keyExpr = (row: 'NEW' | 'OLD', cols: string[]) =>
-  cols.length === 1 ? `CAST(${row}.${cols[0]} AS TEXT)` : `json_array(${cols.map((c) => `${row}.${c}`).join(', ')})`;
+  cols.length === 1
+    ? `CAST(${row}.${cols[0]} AS TEXT)`
+    : `json_array(${cols.map((c) => `${row}.${c}`).join(', ')})`;
 
 const EXTRAS = [
   'CREATE TABLE IF NOT EXISTS _capture (id INTEGER PRIMARY KEY CHECK (id = 1), active INTEGER NOT NULL)',

@@ -27,7 +27,9 @@ export type RunSpec = {
   delegationId?: string | null;
 };
 
-export type RunOutcome = { ok: true; text: string } | { ok: false; error: string; stopped: boolean };
+export type RunOutcome =
+  | { ok: true; text: string }
+  | { ok: false; error: string; stopped: boolean };
 
 /** Runs, as a device sees them: it asks the hub to queue them, and reads the hub's caps. */
 export interface RunsPort {

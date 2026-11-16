@@ -11,7 +11,6 @@ decisions, tasks, facts, promises, plans and docs that every agent in the room c
 small and predictable token cost.
 
 Since this revision, it also has to respect who owns what:
-
 - **People own their conversations.** Each participant keeps the room's chat history in a SQLite
   database on their own devices. The server relays messages and forgets them once they are
   delivered and processed. It is not a transcript database.
@@ -29,19 +28,18 @@ Since this revision, it also has to respect who owns what:
 
 The hub held everything in one plaintext SQLite database (`apps/hub/src/db/schema.ts`).
 
-| Piece | What it did | Where |
-| --- | --- | --- |
-| Messages | Every message of every thread, kept forever | `messages` |
-| Scribe | Every 15 messages or 2 quiet minutes, a small model on the room owner's bridge read the new messages and returned a summary plus up to 12 notes. Notes were kept automatically, apart from plan revisions and agent-only decisions | `scribe.ts`, `templates/scribe.md` |
-| Ledger | Decisions, tasks, facts, questions, risks and revisions, with statuses `proposed/accepted/rejected/superseded/done` and source message ids | `ledger_entries`, `ledger.ts` |
-| Summaries | One rolling summary per thread, closed into chapters when a plan was accepted | `summaries` |
-| Docs | Plans, briefs, reports and docs, versioned, with comments | `docs`, `doc_versions`, `doc_comments` |
-| Subchat memory | A frozen snapshot made when the subchat started (overview, full, or chosen docs) | `buildSubchatBrief`, `branches.ts` |
-| Private agent memory | Markdown files on the owner's machine, with an index put into the system prompt | `apps/bridge/src/memory.ts` |
-| Prompt building | `buildContext` with per-section caps (brief, docs, ledger, plan, reports, summary, messages) inside 20k–40k budgets | `packages/core/src/context.ts`, `apps/hub/src/context.ts` |
+| Piece                | What it did                                                                                                                                                                                                                        | Where                                                     |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Messages             | Every message of every thread, kept forever                                                                                                                                                                                        | `messages`                                                |
+| Scribe               | Every 15 messages or 2 quiet minutes, a small model on the room owner's bridge read the new messages and returned a summary plus up to 12 notes. Notes were kept automatically, apart from plan revisions and agent-only decisions | `scribe.ts`, `templates/scribe.md`                        |
+| Ledger               | Decisions, tasks, facts, questions, risks and revisions, with statuses `proposed/accepted/rejected/superseded/done` and source message ids                                                                                         | `ledger_entries`, `ledger.ts`                             |
+| Summaries            | One rolling summary per thread, closed into chapters when a plan was accepted                                                                                                                                                      | `summaries`                                               |
+| Docs                 | Plans, briefs, reports and docs, versioned, with comments                                                                                                                                                                          | `docs`, `doc_versions`, `doc_comments`                    |
+| Subchat memory       | A frozen snapshot made when the subchat started (overview, full, or chosen docs)                                                                                                                                                   | `buildSubchatBrief`, `branches.ts`                        |
+| Private agent memory | Markdown files on the owner's machine, with an index put into the system prompt                                                                                                                                                    | `apps/bridge/src/memory.ts`                               |
+| Prompt building      | `buildContext` with per-section caps (brief, docs, ledger, plan, reports, summary, messages) inside 20k–40k budgets                                                                                                                | `packages/core/src/context.ts`, `apps/hub/src/context.ts` |
 
 **Gaps found while auditing it:**
-
 1. Search was `LIKE` over one thread only.
 2. Subchat briefs never updated after the subchat started.
 3. The private memory index sat outside the token budget and the run manifest.
@@ -56,13 +54,11 @@ The hub held everything in one plaintext SQLite database (`apps/hub/src/db/schem
 ### 3.1 Atharv's vault (an "LLM wiki" in Markdown)
 
 The vault is layered:
-
 - **Raw sources**, never changed: the diary.
 - **Cleaned day notes** come next.
 - **Topic notes** (people, projects, learning, decisions, rules) are filed from those.
 
 What makes it cheap and dependable:
-
 - **Index first.** `INDEX.md` has one line per note, so an agent opens one or two notes, never the
   whole vault.
 - **One topic per note.** Before creating a note, check the index for an existing one.
@@ -113,17 +109,16 @@ What makes it cheap and dependable:
 
 ### 3.4 Other approaches
 
-| Approach | Write cost | Read cost | What we take from it |
-| --- | --- | --- | --- |
-| mem0 | 1 LLM call per add, plus embeddings | No LLM call; hybrid retrieval | Facts extracted in the background; conflicts handled by time order rather than deletes |
-| Letta / MemGPT | Agent turns, or a background "sleep-time" agent | A fixed "core" block every turn | A small always-present core, rewritten in the background, not by the agent answering |
-| Zep / Graphiti | Several LLM calls per episode, plus a graph database | Cheap | Invalidate, never delete; two timelines (when it was true, when it was recorded) |
-| Karpathy's LLM wiki | Expensive per ingest | Cheap: index, then pages | Index-first Markdown, a log, lint passes |
-| Anthropic memory tool and context editing | Only the files touched | Only the files read | Files plus an index; old tool output cleared |
-| Cognee, A-MEM | Heavy (graph and links, ~3 calls per write) | Medium | Too heavy here |
+| Approach                                  | Write cost                                           | Read cost                       | What we take from it                                                                   |
+| ----------------------------------------- | ---------------------------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------- |
+| mem0                                      | 1 LLM call per add, plus embeddings                  | No LLM call; hybrid retrieval   | Facts extracted in the background; conflicts handled by time order rather than deletes |
+| Letta / MemGPT                            | Agent turns, or a background "sleep-time" agent      | A fixed "core" block every turn | A small always-present core, rewritten in the background, not by the agent answering   |
+| Zep / Graphiti                            | Several LLM calls per episode, plus a graph database | Cheap                           | Invalidate, never delete; two timelines (when it was true, when it was recorded)       |
+| Karpathy's LLM wiki                       | Expensive per ingest                                 | Cheap: index, then pages        | Index-first Markdown, a log, lint passes                                               |
+| Anthropic memory tool and context editing | Only the files touched                               | Only the files read             | Files plus an index; old tool output cleared                                           |
+| Cognee, A-MEM                             | Heavy (graph and links, ~3 calls per write)          | Medium                          | Too heavy here                                                                         |
 
 **Prompt caching** (Anthropic):
-
 - A 5-minute cache write costs 1.25× input, and a cache read 0.1× (0.05× on the 5.5 models).
 - A stable prefix pays for itself after a single reuse.
 - Rule: put stable memory first, in a byte-identical prefix, and change it between runs, not
@@ -131,7 +126,6 @@ What makes it cheap and dependable:
 - On a subscription the saving shows up as more work before hitting limits, not as dollars.
 
 **Search engines:**
-
 - SQLite FTS5 (BM25) is free, needs no model and is excellent for names and identifiers. It is
   weak on paraphrase.
 - sqlite-vec adds exact k-nearest-neighbour search, fine up to tens of thousands of rows. It can
@@ -142,7 +136,6 @@ What makes it cheap and dependable:
 ### 3.5 What we chose, and why
 
 **"Small brief, keyed recall, search on demand", running on members' devices.**
-
 - **A room brief** of about 1.5k tokens, kept current by the scribe and placed first in every
   prompt. Like Letta's core block, it is cheap because of caching.
 - **Memory items** carry keys, trust, supersession and usage counters, as in his father's
@@ -198,24 +191,24 @@ flowchart LR
 
 ### 4.2 Who holds what
 
-| Data | On each authorized device | On the server |
-| --- | --- | --- |
-| Chat messages (bodies, cards) | Permanently, plaintext, in local SQLite | Ciphertext, only until every member device has it **and** the scribe has processed it; at most 30 days |
-| Room memory: brief, decisions, facts, tasks, questions, risks, promises, summaries, docs, plans, comments | Replica plus FTS index | Ciphertext log, snapshots and versions, permanently |
-| Subchat (private) and DM memory | Only on devices of people allowed to see that thread | Ciphertext under that thread's own key |
-| Owner memory and per-agent private memory | Only the owner's runner | Never |
-| Agent instructions and workspace paths | Only the owner's runner | Never |
-| Room names, thread titles, doc titles | Plaintext locally | Ciphertext |
-| Accounts, devices (public keys), room membership, thread tree, agents (name, template, model, call rules), mention routing tags, run statuses and token counts, leases, revisions | Copy | Plaintext |
+| Data                                                                                                                                                                              | On each authorized device                            | On the server                                                                                          |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Chat messages (bodies, cards)                                                                                                                                                     | Permanently, plaintext, in local SQLite              | Ciphertext, only until every member device has it **and** the scribe has processed it; at most 30 days |
+| Room memory: brief, decisions, facts, tasks, questions, risks, promises, summaries, docs, plans, comments                                                                         | Replica plus FTS index                               | Ciphertext log, snapshots and versions, permanently                                                    |
+| Subchat (private) and DM memory                                                                                                                                                   | Only on devices of people allowed to see that thread | Ciphertext under that thread's own key                                                                 |
+| Owner memory and per-agent private memory                                                                                                                                         | Only the owner's runner                              | Never                                                                                                  |
+| Agent instructions and workspace paths                                                                                                                                            | Only the owner's runner                              | Never                                                                                                  |
+| Room names, thread titles, doc titles                                                                                                                                             | Plaintext locally                                    | Ciphertext                                                                                             |
+| Accounts, devices (public keys), room membership, thread tree, agents (name, template, model, call rules), mention routing tags, run statuses and token counts, leases, revisions | Copy                                                 | Plaintext                                                                                              |
 
 ### 4.3 Scopes and keys
 
-| Scope | Who can read | Key |
-| --- | --- | --- |
-| Room | Room members' devices | Room key, one per epoch |
-| Private subchat or DM | Devices of the people allowed by `canSeeThread` (owner, the agent's owner) | Thread key, one per epoch |
-| Owner channel (approvals, the run inspector, syncing your own history between your devices) | That person's devices | Personal key |
-| Agent private memory | That agent's runner only | Never leaves the runner |
+| Scope                                                                                       | Who can read                                                               | Key                       |
+| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------- |
+| Room                                                                                        | Room members' devices                                                      | Room key, one per epoch   |
+| Private subchat or DM                                                                       | Devices of the people allowed by `canSeeThread` (owner, the agent's owner) | Thread key, one per epoch |
+| Owner channel (approvals, the run inspector, syncing your own history between your devices) | That person's devices                                                      | Personal key              |
+| Agent private memory                                                                        | That agent's runner only                                                   | Never leaves the runner   |
 
 ## 5. Flows
 
@@ -372,31 +365,30 @@ anything new.
 
 Plaintext metadata, plus ciphertext blobs. Table names:
 
-| Table | Columns (main) | Notes |
-| --- | --- | --- |
-| `users` | id, handle, display_name, github_id, is_admin, created_at | |
-| `sessions`, `invites` | as before | Browser sign-in |
-| `devices` | id, user_id, kind (`browser`/`runner`), name, sign_pub, box_pub, approved_by_device, cert_sig, token_hash (runners), runtimes, created_at, last_seen_at, revoked_at | `cert_sig`: the approving device's signature over the new device's keys |
-| `pair_codes` | code_hash, user_id, created_by_device, expires_at, used_at, device_id | One use, 15 minutes |
-| `rooms` | id, owner_id, settings (limits), epoch, meta_ct, created_at, seq | `meta_ct`: the encrypted name |
-| `room_members` | room_id, user_id, role, join_seq, joined_at, removed_at | |
-| `threads` | id, room_id, kind, parent_id, owner_id, visibility, status, key_scope, epoch, meta_ct, created_at | `meta_ct`: the encrypted title |
-| `thread_members` | thread_id, member_kind, member_id | |
-| `key_envelopes` | scope (`room:<id>`, `thread:<id>`, `user:<id>`), epoch, device_id, sealed, by_device | `crypto_box_seal` of the scope key to the device |
-| `agents`, `room_agents` | as before **without** instructions, skills text or workspace | Call rules stay plaintext so the hub can route |
-| `events` | room_id, seq, event_id (unique), thread_id, kind (`msg`/`mem`/`meta`), item_id, base_rev, scope, epoch, author_device, routing, ct, sig, created_at, pruned_at | The per-room log. `ct` is set to null when pruned |
-| `item_revs` | room_id, item_id, rev | For compare-and-set |
-| `cursors` | device_id, room_id, acked_seq | Delivery state |
-| `snapshots` | room_id, scope, upto_seq, epoch, ct, sig, author_device, created_at | Last 3 kept |
-| `scribe_leases` | room_id, device_id, token, expires_at, checkpoint_seq | |
-| `runs` | id, agent_id, thread_id, trigger_seq, origin_user_id, purpose, parent_run_id, root_run_id, depth, delegation_id, chain_depth, status, device_id, usage, context_fill, error, timestamps | Counts only; no prompt text |
-| `approvals` | id, run_id, agent_id, status, ct (summary, under the owner's key), timestamps | |
-| `delegations` | as before minus `brief`/`findings` (now events in the task thread) | |
+| Table                   | Columns (main)                                                                                                                                                                          | Notes                                                                   |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `users`                 | id, handle, display_name, github_id, is_admin, created_at                                                                                                                               |                                                                         |
+| `sessions`, `invites`   | as before                                                                                                                                                                               | Browser sign-in                                                         |
+| `devices`               | id, user_id, kind (`browser`/`runner`), name, sign_pub, box_pub, approved_by_device, cert_sig, token_hash (runners), runtimes, created_at, last_seen_at, revoked_at                     | `cert_sig`: the approving device's signature over the new device's keys |
+| `pair_codes`            | code_hash, user_id, created_by_device, expires_at, used_at, device_id                                                                                                                   | One use, 15 minutes                                                     |
+| `rooms`                 | id, owner_id, settings (limits), epoch, meta_ct, created_at, seq                                                                                                                        | `meta_ct`: the encrypted name                                           |
+| `room_members`          | room_id, user_id, role, join_seq, joined_at, removed_at                                                                                                                                 |                                                                         |
+| `threads`               | id, room_id, kind, parent_id, owner_id, visibility, status, key_scope, epoch, meta_ct, created_at                                                                                       | `meta_ct`: the encrypted title                                          |
+| `thread_members`        | thread_id, member_kind, member_id                                                                                                                                                       |                                                                         |
+| `key_envelopes`         | scope (`room:<id>`, `thread:<id>`, `user:<id>`), epoch, device_id, sealed, by_device                                                                                                    | `crypto_box_seal` of the scope key to the device                        |
+| `agents`, `room_agents` | as before**without** instructions, skills text or workspace                                                                                                                             | Call rules stay plaintext so the hub can route                          |
+| `events`                | room_id, seq, event_id (unique), thread_id, kind (`msg`/`mem`/`meta`), item_id, base_rev, scope, epoch, author_device, routing, ct, sig, created_at, pruned_at                          | The per-room log. `ct` is set to null when pruned                       |
+| `item_revs`             | room_id, item_id, rev                                                                                                                                                                   | For compare-and-set                                                     |
+| `cursors`               | device_id, room_id, acked_seq                                                                                                                                                           | Delivery state                                                          |
+| `snapshots`             | room_id, scope, upto_seq, epoch, ct, sig, author_device, created_at                                                                                                                     | Last 3 kept                                                             |
+| `scribe_leases`         | room_id, device_id, token, expires_at, checkpoint_seq                                                                                                                                   |                                                                         |
+| `runs`                  | id, agent_id, thread_id, trigger_seq, origin_user_id, purpose, parent_run_id, root_run_id, depth, delegation_id, chain_depth, status, device_id, usage, context_fill, error, timestamps | Counts only; no prompt text                                             |
+| `approvals`             | id, run_id, agent_id, status, ct (summary, under the owner's key), timestamps                                                                                                           |                                                                         |
+| `delegations`           | as before minus `brief`/`findings` (now events in the task thread)                                                                                                                      |                                                                         |
 
 ### 6.2 Local database (every device)
 
 The room engine's tables mirror the old hub schema, so the old logic ports over:
-
 - `users`, `rooms` (with name), `room_members`, `agents`, `room_agents`, `threads` (with title),
   `thread_members`.
 - `messages` (+ `event_id`, `sent` state).
@@ -407,14 +399,14 @@ The room engine's tables mirror the old hub schema, so the old logic ports over:
 
 Plus the sync tables:
 
-| Table | Columns |
-| --- | --- |
-| `sync_rooms` | room_id, applied_seq, acked_seq, epoch |
-| `outbox` | event_id, room_id, payload, state (`pending`/`sent`/`conflict`), tries, created_at |
-| `keys` | scope, epoch, key (scope keys, stored on the device) |
-| `self` | device id, private keys (runner: file mode 0600; browser: IndexedDB) |
-| `fts_messages`, `fts_memory`, `fts_docs` | FTS5 external-content indexes kept current by triggers |
-| `search_log` | query, best score, buckets, at (for the self-check) |
+| Table                                    | Columns                                                                            |
+| ---------------------------------------- | ---------------------------------------------------------------------------------- |
+| `sync_rooms`                             | room_id, applied_seq, acked_seq, epoch                                             |
+| `outbox`                                 | event_id, room_id, payload, state (`pending`/`sent`/`conflict`), tries, created_at |
+| `keys`                                   | scope, epoch, key (scope keys, stored on the device)                               |
+| `self`                                   | device id, private keys (runner: file mode 0600; browser: IndexedDB)               |
+| `fts_messages`, `fts_memory`, `fts_docs` | FTS5 external-content indexes kept current by triggers                             |
+| `search_log`                             | query, best score, buckets, at (for the self-check)                                |
 
 The runner adds `agent_memory` (the agent's private notes, which used to be Markdown files and
 still mirror to them) and `agent_secrets` (instructions, workspace path), local only.
@@ -422,37 +414,36 @@ still mirror to them) and `agent_secrets` (instructions, workspace path), local 
 ## 7. WebSocket sync protocol (v2)
 
 One socket per device: `/ws/device`.
-
 - **Browsers** authenticate with their session cookie plus a device signature over a server nonce.
 - **Runners** authenticate with their device token plus the same signature.
 
 **Device → hub**
 
-| Message | Purpose |
-| --- | --- |
-| `hello {deviceId, sig(nonce), cursors{roomId: seq}}` | Resume |
-| `event.submit {roomId, events[], lease?{token}, checkpoint?}` | Messages and memory ops, optionally as a scribe commit |
-| `event.ack {roomId, seq}` | Delivery cursor |
-| `events.fetch {roomId, afterSeq, limit}` | Catch up |
-| `snapshot.put {roomId, scope, uptoSeq, epoch, ct, sig}` / `snapshot.get {roomId}` | |
-| `key.envelopes.put {scope, epoch, envelopes[]}` / `key.rotate {scope}` | |
-| `meta.*` (`room.create`, `room.addMember`, `room.removeMember`, `room.addAgent`, `thread.create`, `agent.create`/`update`/`retire`) | Metadata changes the hub decides on |
-| `lease.acquire` / `lease.renew {roomId}` | Scribe |
-| `run.update {runId, status, usage, contextFill}` / `stream.frame {runId, ct}` / `approval.request {runId, ct}` / `approval.decide` | Runs |
-| `delegation.request {…metadata, briefEventId}` | Consult or assign |
-| `device.approve {pairCode, deviceId, certSig, envelopes[]}` | Linking a new device |
+| Message                                                                                                                             | Purpose                                                |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `hello {deviceId, sig(nonce), cursors{roomId: seq}}`                                                                                | Resume                                                 |
+| `event.submit {roomId, events[], lease?{token}, checkpoint?}`                                                                       | Messages and memory ops, optionally as a scribe commit |
+| `event.ack {roomId, seq}`                                                                                                           | Delivery cursor                                        |
+| `events.fetch {roomId, afterSeq, limit}`                                                                                            | Catch up                                               |
+| `snapshot.put {roomId, scope, uptoSeq, epoch, ct, sig}` / `snapshot.get {roomId}`                                                   |                                                        |
+| `key.envelopes.put {scope, epoch, envelopes[]}` / `key.rotate {scope}`                                                              |                                                        |
+| `meta.*` (`room.create`, `room.addMember`, `room.removeMember`, `room.addAgent`, `thread.create`, `agent.create`/`update`/`retire`) | Metadata changes the hub decides on                    |
+| `lease.acquire` / `lease.renew {roomId}`                                                                                            | Scribe                                                 |
+| `run.update {runId, status, usage, contextFill}` / `stream.frame {runId, ct}` / `approval.request {runId, ct}` / `approval.decide`  | Runs                                                   |
+| `delegation.request {…metadata, briefEventId}`                                                                                      | Consult or assign                                      |
+| `device.approve {pairCode, deviceId, certSig, envelopes[]}`                                                                         | Linking a new device                                   |
 
 **Hub → device**
 
-| Message | Purpose |
-| --- | --- |
-| `welcome {me, devices, rooms, members, threads, agents, envelopes, snapshots}` | Start state |
-| `event.result {accepted[], conflicts[]}` / `event.new {roomId, event}` / `events {…, hasMore, gap?}` | |
-| `meta.changed {…}` | Membership, threads, agents |
-| `key.needed {scope, epoch, devices[]}` | Please seal keys for these devices |
-| `run.request {run, agent, triggerSeq}` | To the agent owner's runner |
-| `run.upsert`, `presence`, `stream.frame`, `approval.*` | |
-| `lease.granted` / `lease.lost` | |
+| Message                                                                                              | Purpose                            |
+| ---------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `welcome {me, devices, rooms, members, threads, agents, envelopes, snapshots}`                       | Start state                        |
+| `event.result {accepted[], conflicts[]}` / `event.new {roomId, event}` / `events {…, hasMore, gap?}` |                                    |
+| `meta.changed {…}`                                                                                   | Membership, threads, agents        |
+| `key.needed {scope, epoch, devices[]}`                                                               | Please seal keys for these devices |
+| `run.request {run, agent, triggerSeq}`                                                               | To the agent owner's runner        |
+| `run.upsert`, `presence`, `stream.frame`, `approval.*`                                               |                                    |
+| `lease.granted` / `lease.lost`                                                                       |                                    |
 
 ## 8. Snapshots and incremental updates
 
@@ -493,16 +484,16 @@ One socket per device: `/ws/device`.
 
 ## 10. Offline, conflicts and recovery
 
-| Situation | What happens |
-| --- | --- |
-| Device offline, comes back | Sends `hello` with its cursors and fetches everything after them. Its outbox resends pending events (same ids, so no duplicates) |
-| Offline longer than retention | Gets a `gap` marker for the missing message range, fills memory from snapshot and log, and can pull its own owner's history from another of their devices |
-| Two people edit the same item | The first commit wins. The second gets a conflict, rebases, and either merges cleanly or files a "conflict" question for a person |
-| Two scribe workers | Only the lease holder can commit; a stale token is refused; the same op ids prevent duplicates |
-| Browser storage wiped | The device keeps its identity only if its keys survived. Otherwise it is a new device: it needs approval from another device, then gets memory again plus history from the owner's runner |
-| All of a person's devices lost | Their raw history is gone (it was never on the server). Shared memory comes back once another member seals the room key to the new device |
-| Snapshot fails to decrypt or verify | Fall back to the previous snapshot plus a longer log |
-| Hub restarts | It's all in SQLite; devices reconnect and resume from their cursors |
+| Situation                           | What happens                                                                                                                                                                              |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Device offline, comes back          | Sends `hello` with its cursors and fetches everything after them. Its outbox resends pending events (same ids, so no duplicates)                                                          |
+| Offline longer than retention       | Gets a `gap` marker for the missing message range, fills memory from snapshot and log, and can pull its own owner's history from another of their devices                                 |
+| Two people edit the same item       | The first commit wins. The second gets a conflict, rebases, and either merges cleanly or files a "conflict" question for a person                                                         |
+| Two scribe workers                  | Only the lease holder can commit; a stale token is refused; the same op ids prevent duplicates                                                                                            |
+| Browser storage wiped               | The device keeps its identity only if its keys survived. Otherwise it is a new device: it needs approval from another device, then gets memory again plus history from the owner's runner |
+| All of a person's devices lost      | Their raw history is gone (it was never on the server). Shared memory comes back once another member seals the room key to the new device                                                 |
+| Snapshot fails to decrypt or verify | Fall back to the previous snapshot plus a longer log                                                                                                                                      |
+| Hub restarts                        | It's all in SQLite; devices reconnect and resume from their cursors                                                                                                                       |
 
 ## 11. Memory features on top
 
@@ -510,16 +501,15 @@ One socket per device: `/ws/device`.
 
 The memory kinds are decision, task, fact, question, risk, promise, revision and conflict. Each
 item has:
-
 - `keys`: names, `#doc` slugs, file paths and ids it mentions (extracted by code, plus the
   scribe's own `keys`).
 - `source` and `confidence`, set by the engine, never the model:
 
-  | Who it came from | confidence |
-  | --- | --- |
-  | `person` | high |
-  | `scribe` with a human source message | medium |
-  | `scribe` with agent sources only, or `agent` | low |
+  | Who it came from                                                       | confidence                   |
+  | ---------------------------------------------------------------------- | ---------------------------- |
+  | `person`                                                               | high                         |
+  | `scribe` with a human source message                                   | medium                       |
+  | `scribe` with agent sources only, or `agent`                           | low                          |
   | `pasted` (a message that is mostly a quote, a forward or a long paste) | low, and never auto-accepted |
 
 - `supersedes` and `validUntil`: replacing an item keeps the old one, marked.
@@ -528,7 +518,6 @@ item has:
 ### 11.2 Prompt assembly on the runner
 
 Order matters for caching:
-
 1. **Fixed system part:** the role prompt, room rules, delegation text and the roster. Stable per
    agent and room.
 2. **Room brief**, at most about 1.5k tokens: the goal, current plan headings, key decisions, and
@@ -560,7 +549,6 @@ Nothing private crosses over on its own.
 
 Run by the scribe's lease holder when the room has been quiet for 30 minutes, at most once a day,
 on the small model. It:
-
 - merges near-duplicate items (same keys, similar titles) with supersede ops;
 - marks facts unused for 30 days as stale. They drop out of recall, but `memory_search` still
   finds them;
@@ -602,7 +590,6 @@ on the small model. It:
 ## 13. Critical evaluation
 
 **What we gain:**
-
 - Real ownership: the server can be subpoenaed or breached and leak no conversation or memory.
 - Offline reading and searching.
 - Search and prompt building cost the server nothing.
@@ -610,7 +597,6 @@ on the small model. It:
 - Newcomers get the project's knowledge without its noise.
 
 **What it costs, honestly:**
-
 - **Agents answer only while their owner's computer is on.** That was already true; now the scribe
   also needs some eligible member's runner online.
 - **Newcomers can't scroll back** through history from before they joined. Intended, but some teams
@@ -635,7 +621,6 @@ on the small model. It:
   (megabytes), and keeps prompt building free for the server.
 
 **Kept from before, because it was sound:**
-
 - the scribe and its cadence (15 messages or 2 quiet minutes);
 - auto-kept notes with ✕ to take back;
 - decisions from agents alone wait for a person;
@@ -650,11 +635,11 @@ on the small model. It:
 
 Filled in by `scripts/memory-evals.ts` and run inspection.
 
-| Measure | Before | After |
-| --- | --- | --- |
-| Tokens per reply run (median, 300-message room) | _tbd_ | _tbd_ |
-| Memory items in the prompt per run | all accepted, up to 4k tokens | keyed, at most 1.5k |
-| Eval scenarios passed | _tbd_ | _tbd_ |
+| Measure                                         | Before                        | After               |
+| ----------------------------------------------- | ----------------------------- | ------------------- |
+| Tokens per reply run (median, 300-message room) | _tbd_                         | _tbd_               |
+| Memory items in the prompt per run              | all accepted, up to 4k tokens | keyed, at most 1.5k |
+| Eval scenarios passed                           | _tbd_                         | _tbd_               |
 
 ## 15. Decision log
 

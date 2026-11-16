@@ -53,7 +53,11 @@ export class Keyring {
   }
 
   set(key: string, value: string): void {
-    this.db.insert(t.kv).values({ key, value }).onConflictDoUpdate({ target: t.kv.key, set: { value } }).run();
+    this.db
+      .insert(t.kv)
+      .values({ key, value })
+      .onConflictDoUpdate({ target: t.kv.key, set: { value } })
+      .run();
   }
 
   // -- scope keys -------------------------------------------------------------------------------
@@ -80,7 +84,15 @@ export class Keyring {
   }
 
   scopes(): string[] {
-    return [...new Set(this.db.select({ s: t.scopeKeys.scope }).from(t.scopeKeys).all().map((r) => r.s))];
+    return [
+      ...new Set(
+        this.db
+          .select({ s: t.scopeKeys.scope })
+          .from(t.scopeKeys)
+          .all()
+          .map((r) => r.s),
+      ),
+    ];
   }
 
   put(scope: string, epoch: number, key: string): void {
@@ -110,7 +122,10 @@ export class Keyring {
     return key;
   }
 
-  seal(key: string, devices: Pick<DeviceInfo, 'deviceId' | 'boxPub'>[]): { deviceId: string; sealed: string }[] {
+  seal(
+    key: string,
+    devices: Pick<DeviceInfo, 'deviceId' | 'boxPub'>[],
+  ): { deviceId: string; sealed: string }[] {
     return devices.map((d) => ({ deviceId: d.deviceId, sealed: sealKey(key, d.boxPub) }));
   }
 
@@ -129,7 +144,11 @@ export class Keyring {
         sig: d.sig,
         revokedAt: d.revokedAt,
       };
-      this.db.insert(t.devices).values(row).onConflictDoUpdate({ target: t.devices.deviceId, set: row }).run();
+      this.db
+        .insert(t.devices)
+        .values(row)
+        .onConflictDoUpdate({ target: t.devices.deviceId, set: row })
+        .run();
     }
   }
 
@@ -174,7 +193,9 @@ export class Keyring {
   }
 
   /** The signing key of an event's author device, if we trust that device. */
-  authorKey(deviceId: string): { signPub: string; userId: string; kind: 'browser' | 'runner' } | null {
+  authorKey(
+    deviceId: string,
+  ): { signPub: string; userId: string; kind: 'browser' | 'runner' } | null {
     const d = this.device(deviceId);
     if (!d) return null;
     if (!this.trustHub && !this.trusted(d.userId).some((x) => x.deviceId === deviceId)) {

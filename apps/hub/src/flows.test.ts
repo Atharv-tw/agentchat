@@ -1,6 +1,6 @@
 import type { Agent, AgentSpec, Delegation, HubToClient, Room, Thread } from '@agentchat/protocol';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { startBridge, startHub, TestClient } from './testkit';
+import { shareRoom, startBridge, startHub, TestClient } from './testkit';
 
 type Upsert<T extends HubToClient['type']> = Extract<HubToClient, { type: T }>;
 const is =
@@ -42,14 +42,10 @@ describe('memory, plans, branches and delegation', () => {
     hub = await startHub();
     atharv = await new TestClient().open(hub.base, 'atharv');
     friend = await new TestClient().open(hub.base, 'friend');
-    const welcome = await atharv.wait(is('welcome'));
-    room = welcome.rooms[0]!;
-    atharv.send({ type: 'room.join', roomId: room.id });
-    friend.send({ type: 'room.join', roomId: room.id });
+    bridges.push(await startBridge(hub.base, 'atharv'), await startBridge(hub.base, 'friend'));
+    room = await shareRoom(atharv, [friend]);
     const snap = await atharv.wait(is('snapshot'));
     main = snap.threads.find((t) => t.kind === 'main')!;
-    await friend.wait(is('snapshot'));
-    bridges.push(await startBridge(hub.base, 'atharv'), await startBridge(hub.base, 'friend'));
     await create(atharv, spec({ name: 'planner', template: 'planner' }));
     await create(
       atharv,

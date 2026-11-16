@@ -1,5 +1,5 @@
 import { canSeeThread, canWriteThread } from '@agentchat/core';
-import type { AgentMeta, RoomMeta, Room, Thread, ThreadMeta } from '@agentchat/protocol';
+import type { AgentMeta, Room, RoomMeta, Thread, ThreadMeta } from '@agentchat/protocol';
 
 /**
  * The hub's view of who may read and write what, on plaintext metadata only. The rules are the
@@ -63,7 +63,11 @@ export function canWrite(
 }
 
 /** The people (by id) whose devices may hold this thread's key. */
-export function readers(thread: ThreadMeta, room: RoomMeta, agents: (id: string) => AgentMeta | null): {
+export function readers(
+  thread: ThreadMeta,
+  room: RoomMeta,
+  agents: (id: string) => AgentMeta | null,
+): {
   people: string[];
   runnersOf: string[];
 } {

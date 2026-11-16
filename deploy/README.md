@@ -16,7 +16,6 @@ cloudflared tunnel route dns agentchat agentchat.example.com
 ```
 
 Then, in this folder:
-
 1. `cloudflared/config.yml`, with the tunnel id from the first command:
 
    ```yaml
