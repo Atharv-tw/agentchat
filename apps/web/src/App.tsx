@@ -100,7 +100,11 @@ export function App() {
       hosted={session.mode === 'invite'}
       onSignOut={() => {
         if (session.mode === 'invite') {
-          void fetch('/api/signout', { method: 'POST' }).finally(() => location.reload());
+          void fetch('/api/signout', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: '{}',
+          }).finally(() => location.reload());
           return;
         }
         remember(HANDLE_KEY, null);

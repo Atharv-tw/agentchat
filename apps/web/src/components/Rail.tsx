@@ -500,8 +500,13 @@ function ShareBox({ share, onClose }: { share: Share; onClose: () => void }) {
   );
 }
 
+/** Sends an empty JSON body: through the Cloudflare tunnel a bodiless POST is turned away as an unknown media type. */
 const post = async (url: string) => {
-  const res = await fetch(url, { method: 'POST' });
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+  });
   const body = await res.json();
   if (!res.ok) throw new Error(body.error ?? `failed (${res.status})`);
   return body;
