@@ -52,6 +52,8 @@ export function runHubTool(
         result: memorySearch(hub, run, query, Math.min(int(args.limit, 8), MAX_SEARCH)),
       };
     }
+    case 'memory_offer':
+      return { sync: true, result: memoryOffer(hub, run, args) };
     case 'doc_write':
       return { sync: true, result: docWrite(hub, run, args) };
     case 'propose_subchats':
@@ -136,4 +138,40 @@ function proposeSubchats(hub: HubApi, run: RunRecord, args: Record<string, unkno
     },
   );
   return `Suggested ${options.length} subchat${options.length === 1 ? '' : 's'}; people start the ones they want.`;
+}
+
+const OFFERABLE = new Set(['fact', 'decision', 'risk', 'question']);
+
+/**
+ * `memory_offer`: an agent offers one of its private notes to the chat's shared memory. It lands
+ * as a proposal from that agent (low confidence) and only counts once a person keeps it.
+ */
+function memoryOffer(hub: HubApi, run: RunRecord, args: Record<string, unknown>): string {
+  const thread = hub.store.thread(run.threadId);
+  if (!thread || (thread.kind !== 'main' && thread.kind !== 'branch'))
+    throw new Error('Memory is shared in a chat or a subchat.');
+  const type = String(args.type ?? '');
+  const title = String(args.title ?? '')
+    .trim()
+    .slice(0, 300);
+  if (!OFFERABLE.has(type) || !title)
+    throw new Error('type (fact, decision, risk, question) and title are required');
+  const agent = hub.store.agent(run.agentId);
+  const entry = hub.store.addEntry({
+    roomId: thread.roomId,
+    threadId: thread.id,
+    type: type as 'fact',
+    title,
+    body: String(args.body ?? '').slice(0, 2000),
+    status: 'proposed',
+    agentId: run.agentId,
+    proposedBy: 'agent',
+    source: 'agent',
+    confidence: 'low',
+  });
+  hub.postSystem(thread.id, `@${agent?.name ?? 'an agent'} offers this to the chat's memory:`, {
+    kind: 'proposals',
+    entryIds: [entry.id],
+  });
+  return 'Offered. It joins the shared memory once a person keeps it.';
 }

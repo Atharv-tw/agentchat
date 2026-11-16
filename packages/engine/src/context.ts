@@ -42,6 +42,7 @@ export const BASE_TOOLS = [
   'memory_write',
   'notes_search',
   'memory_search',
+  'memory_offer',
   'doc_write',
   'propose_subchats',
 ];

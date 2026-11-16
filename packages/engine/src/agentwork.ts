@@ -22,6 +22,7 @@ import { type Engine, scopeOf } from './engine';
 import { newId } from './ids';
 import { currentRev, memoryOps } from './replica';
 import { Scribe } from './scribe';
+import { tidy } from './tidy';
 import type { RunRecord } from './store';
 import { runHubTool } from './tools';
 
@@ -56,6 +57,7 @@ const LEASE_EVERY_MS = 45_000;
 const SNAPSHOT_EVERY = 200;
 const SNAPSHOT_MAX_AGE_MS = 24 * 60 * 60_000;
 const KEEP_CONTEXTS = 50;
+const TIDY_EVERY_MS = 24 * 60 * 60_000;
 
 /**
  * The runner's side of Agentchat: runs agent turns the hub hands it (building each prompt from
@@ -254,6 +256,22 @@ export class AgentWork {
       maxTurns: built.maxTurns,
       outputSchema: built.outputSchema,
     };
+  }
+
+  /** At most once a day per room, after the scribe ran: fold duplicates, retire stale facts. */
+  private async maybeTidy(roomId: string): Promise<void> {
+    const lease = this.leases.get(roomId);
+    const keys = this.engine.keys;
+    const last = Number(keys.get(`tidyAt:${roomId}`) ?? '0');
+    if (!lease || Date.now() - last < TIDY_EVERY_MS) return;
+    keys.set(`tidyAt:${roomId}`, String(Date.now()));
+    for (const th of this.store.threadsForRoom(roomId).filter((x) => this.scribe.enabled(x))) {
+      await this.engine
+        .command(() => tidy(this.engine, th), {
+          lease: { roomId, token: lease.token, checkpoint: this.engine.applied(roomId) },
+        })
+        .catch((err) => this.log(`tidy-up failed: ${(err as Error).message}`));
+    }
   }
 
   /** Writes a snapshot of the room's memory once enough has changed (only the lease holder). */
@@ -573,6 +591,7 @@ export class AgentWork {
         this.scribe.done(thread.id);
         this.log(`scribe notes not kept: ${(err as Error).message}`);
       }
+      await this.maybeTidy(local.roomId);
       await this.maybeSnapshot(local.roomId);
       return;
     }

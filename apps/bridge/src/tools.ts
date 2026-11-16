@@ -78,6 +78,17 @@ export function buildTools(names: string[], deps: ToolDeps): ToolSpec[] {
       shape: { query: z.string().min(1) },
       handler: async (args) => deps.memory.search(String(args.query)),
     },
+    memory_offer: {
+      name: 'memory_offer',
+      description:
+        "Offer something from your private notes to this chat's shared memory (a fact, a decision people made, a lesson). It waits for a person to keep it; nothing private is shared until they do.",
+      shape: {
+        type: z.enum(['fact', 'decision', 'risk', 'question']),
+        title: z.string().describe('One line'),
+        body: z.string().optional(),
+      },
+      handler: async (args) => text(await deps.callHub('memory_offer', args)),
+    },
     doc_write: {
       name: 'doc_write',
       description:
