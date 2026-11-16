@@ -8,3 +8,4 @@ export * from './schemas';
 export * from './subchat';
 export * from './templates';
 export * from './tokens';
+export * from './templateset';

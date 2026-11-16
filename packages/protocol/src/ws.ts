@@ -120,6 +120,14 @@ export const ClientToHub = z.discriminatedUnion('type', [
   z.object({ type: z.literal('delegation.decide'), delegationId: Id, accept: z.boolean() }),
   z.object({ type: z.literal('delegation.cancel'), delegationId: Id }),
   z.object({ type: z.literal('run.stopTree'), runId: Id }),
+  z.object({ type: z.literal('room.removeMember'), roomId: Id, userId: Id }),
+  z.object({ type: z.literal('room.rename'), roomId: Id, name: z.string().min(1).max(80) }),
+  /** Shows a code that links a new computer (or browser) of yours. */
+  z.object({ type: z.literal('pair.create') }),
+  z.object({ type: z.literal('device.approve'), deviceId: Id }),
+  z.object({ type: z.literal('device.revoke'), deviceId: Id }),
+  z.object({ type: z.literal('owner.rules'), rules: z.string().max(4000) }),
+  z.object({ type: z.literal('run.context'), runId: Id }),
 ]);
 export type ClientToHub = z.infer<typeof ClientToHub>;
 
@@ -176,7 +184,13 @@ export type HubToClient =
   | { type: 'bridge.status'; online: boolean; runtimes: RuntimeStatus[] }
   | { type: 'ack'; clientId: string; messageId: string }
   | { type: 'dm.opened'; thread: Thread }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string }
+  /** This device's link to the hub: connecting, ready, waiting for approval, signed out. */
+  | { type: 'device.state'; state: string; detail: string; canSelfApprove: boolean }
+  | { type: 'pair.code'; code: string; expiresAt: number }
+  | { type: 'device.pending'; device: import('./sync').DeviceInfo }
+  | { type: 'computers'; devices: import('./sync').DeviceInfo[] }
+  | { type: 'run.context'; runId: string; manifest: unknown; prompt: string | null };
 
 // ---------------------------------------------------------------------------
 // Bridge <-> hub

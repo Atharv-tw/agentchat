@@ -4,10 +4,11 @@ import { reportBack } from './branches';
 import type { Delegations } from './delegation';
 import { docWrite } from './docs';
 import { planWrite } from './plans';
+import { memorySearch } from './recall';
 import type { RunRecord, Store } from './store';
 
-/** Tools the bridge answers itself, without asking the hub. */
-const BRIDGE_TOOLS = new Set(['memory_read', 'memory_write', 'memory_search']);
+/** Tools the runtime answers from the agent's private notes. */
+const BRIDGE_TOOLS = new Set(['memory_read', 'memory_write', 'notes_search']);
 const MAX_READ = 100;
 const MAX_SEARCH = 20;
 
@@ -23,8 +24,7 @@ export function runHubTool(
   allowed: string[],
   name: string,
   args: Record<string, unknown>,
-  respond: (result: unknown) => void,
-): { sync: true; result: unknown } | { sync: false } {
+): { sync: true; result: unknown } | { sync: false; result: Promise<unknown> } {
   if (!allowed.includes(name) || BRIDGE_TOOLS.has(name))
     throw new Error(`tool ${name} is not available`);
   switch (name) {
@@ -44,6 +44,11 @@ export function runHubTool(
           render(hub.store, hub.store.searchMessages(run.threadId, query, limit)) || 'No matches.',
       };
     }
+    case 'memory_search': {
+      const query = String(args.query ?? '').trim();
+      if (!query) throw new Error('query is required');
+      return { sync: true, result: memorySearch(hub, run, query, Math.min(int(args.limit, 8), MAX_SEARCH)) };
+    }
     case 'doc_write':
       return { sync: true, result: docWrite(hub, run, args) };
     case 'propose_subchats':
@@ -53,17 +58,19 @@ export function runHubTool(
     case 'list_agents':
       return { sync: true, result: delegations.listAgents(run, args) };
     case 'consult_agents':
-      delegations.consult(run, args, respond);
-      return { sync: false };
+      return { sync: false, result: delegations.consult(run, args) };
     case 'assign_agent':
-      return { sync: true, result: delegations.assignFromRun(run, args) };
+      return { sync: false, result: delegations.assignFromRun(run, args) };
     case 'check_delegations':
       return { sync: true, result: delegations.check(run) };
-    case 'cancel_delegation': {
-      const problem = delegations.cancel(String(args.id ?? ''), { run });
-      if (problem) throw new Error(problem);
-      return { sync: true, result: 'Cancelled.' };
-    }
+    case 'cancel_delegation':
+      return {
+        sync: false,
+        result: delegations.cancel(String(args.id ?? ''), { run }).then((problem) => {
+          if (problem) throw new Error(problem);
+          return 'Cancelled.';
+        }),
+      };
     case 'report_back':
       return { sync: true, result: reportBack(hub, run, args) };
     default:

@@ -9,7 +9,7 @@ import type { Room, SubchatMemory, Thread } from '@agentchat/protocol';
 import type { HubApi } from './api';
 import { canReadDoc } from './docs';
 import { entryChanged } from './ledger';
-import type { RunOutcome } from './runs';
+import type { RunOutcome } from './api';
 import type { RunRecord } from './store';
 
 const MODE_TEXT = {
@@ -95,9 +95,6 @@ export function startSubchat(
   });
 }
 
-/** Structured drafts waiting for their owner's approval, by branch. */
-const drafts = new Map<string, ReportOutput>();
-
 /** Creates a branch with its brief: the brief doc, the thread, and its first message. */
 export function createBranch(
   hub: HubApi,
@@ -162,41 +159,9 @@ function canReport(hub: HubApi, userId: string, thread: Thread): boolean {
   );
 }
 
-/** The branch owner asks for a report draft: the room's scribe writes one from the branch's memory. */
-export function requestReport(
-  hub: HubApi,
-  userId: string,
-  threadId: string,
-  scribeRuntime: (ownerId: string) => 'claude' | 'fake' | null,
-): string | null {
-  const thread = hub.store.thread(threadId);
-  const room = thread ? hub.roomOf(thread) : null;
-  if (!thread || !room || !canReport(hub, userId, thread))
-    return 'Only the branch’s people can ask for its report.';
-  const runtime = scribeRuntime(room.ownerId);
-  if (!runtime)
-    return 'The scribe writes reports on the room owner’s bridge, which is offline. Write the report yourself instead.';
-  const agent = hub.store.scribeFor(room.id, runtime);
-  hub.runs.enqueue({
-    agent,
-    thread,
-    purpose: 'report',
-    trigger: null,
-    triggeredBy: userId,
-    originUserId: userId,
-    chainDepth: 0,
-    policy: 'chat',
-  });
-  hub.postSystem(thread.id, 'The scribe is drafting a report.');
-  return null;
-}
-
-function sendDraft(hub: HubApi, thread: Thread, body: string): void {
-  const recipients = new Set(
-    [thread.ownerId, ...thread.memberUserIds].filter((x): x is string => Boolean(x)),
-  );
-  for (const userId of recipients)
-    hub.sendToUser(userId, { type: 'report.drafted', threadId: thread.id, body });
+/** A draft goes into the subchat's shared memory; its people see it and its owner approves it. */
+function sendDraft(hub: HubApi, thread: Thread, body: string, report: ReportOutput | null = null): void {
+  hub.store.saveReportDraft(thread.id, body, report);
 }
 
 export function reportFinished(hub: HubApi, run: RunRecord, outcome: RunOutcome): void {
@@ -212,8 +177,7 @@ export function reportFinished(hub: HubApi, run: RunRecord, outcome: RunOutcome)
   }
   try {
     const report = ReportSchema.parse(parseJsonAnswer(outcome.text));
-    drafts.set(thread.id, report);
-    sendDraft(hub, thread, renderReport(thread.title, report));
+    sendDraft(hub, thread, renderReport(thread.title, report), report);
     hub.postSystem(thread.id, 'A report draft is ready for the branch owner to check and approve.');
   } catch (err) {
     hub.postSystem(
@@ -264,8 +228,7 @@ export function reportBack(hub: HubApi, run: RunRecord, args: Record<string, unk
   };
   const summary = typeof args.summary === 'string' ? args.summary : '';
   if (summary) report.done.unshift(summary);
-  drafts.set(thread.id, report);
-  sendDraft(hub, thread, renderReport(thread.title, report));
+  sendDraft(hub, thread, renderReport(thread.title, report), report);
   hub.postSystem(
     thread.id,
     'The agent drafted its report. Its owner checks and approves it before it goes back.',
@@ -314,8 +277,8 @@ export function approveReport(
   });
 
   // Task statuses from the structured draft, matched to the parent's plan tasks by id.
-  const draft = drafts.get(thread.id);
-  drafts.delete(thread.id);
+  const draft = hub.store.reportDraft(thread.id);
+  hub.store.deleteReportDraft(thread.id);
   for (const t of draft?.taskStatus ?? []) {
     if (t.status !== 'done') continue;
     for (const e of hub.store.entriesForPlanTask(parent.id, t.id.toUpperCase())) {

@@ -18,13 +18,14 @@ import {
 beforeAll(ready);
 
 const header = (over: Partial<EventHeader> = {}): EventHeader => ({
-  roomId: 'r1',
+  stream: 'r1',
   eventId: 'e1',
   threadId: 't1',
   kind: 'msg',
   scope: 'room:r1',
   epoch: 1,
   authorDevice: 'd1',
+  items: [],
   routing: { mentions: ['a1'] },
   ...over,
 });

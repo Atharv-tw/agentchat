@@ -21,8 +21,9 @@ import type {
   User,
 } from '@agentchat/protocol';
 import { mentionedDocs } from './docs';
+import { recall, touch } from './recall';
 import type { RunRecord, Store } from './store';
-import type { Templates } from './templates';
+import type { Templates } from '@agentchat/core';
 
 /** Total input budget per template, in tokens. Room agents are stateless, so this is the ceiling. */
 const BUDGETS: Record<string, number> = { planner: 30_000, evaluator: 40_000 };
@@ -39,6 +40,7 @@ export const BASE_TOOLS = [
   'search_messages',
   'memory_read',
   'memory_write',
+  'notes_search',
   'memory_search',
   'doc_write',
   'propose_subchats',
@@ -117,6 +119,44 @@ function ledgerItems(ctx: Ctx, thread: Thread): string[] {
   return sorted
     .filter((e) => !(e.type === 'task' && e.status === 'done'))
     .map((e) => entryLine(e, ctx));
+}
+
+/**
+ * The room brief: what anyone joining needs first, built from memory by code (no model call),
+ * so it only changes when memory does and stays a cacheable prefix. The plan's goal and tasks,
+ * the latest decisions, who is doing what, open promises, and the newest summary.
+ */
+export function roomBrief(ctx: Ctx, thread: Thread): string[] {
+  const main = ctx.store.mainThread(thread.roomId);
+  const live = (id: string) =>
+    ctx.store.entries(id, ['accepted']).filter((e) => e.validUntil === null);
+  const entries = [...live(main.id), ...(thread.id !== main.id ? live(thread.id) : [])];
+  const lines: string[] = [];
+  const plan = ctx.store.docForThread(main.id, 'plan');
+  if (plan) {
+    const v = ctx.store.version(plan.id);
+    const goal = v ? /##\s*Goal\s*\n([\s\S]*?)(?:\n##\s|$)/.exec(v.body)?.[1]?.trim() : null;
+    lines.push(`Plan: ${plan.title}${plan.acceptedVersion ? ' (accepted)' : ' (draft)'}${goal ? ` — ${goal.slice(0, 300)}` : ''}`);
+  }
+  const decisions = entries.filter((e) => e.type === 'decision').sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8);
+  if (decisions.length) lines.push(`Decided: ${decisions.map((e) => e.title).join('; ')}`);
+  const tasks = entries.filter((e) => e.type === 'task').slice(0, 10);
+  if (tasks.length)
+    lines.push(
+      `Open tasks: ${tasks
+        .map((e) => `${e.title}${e.assigneeId ? ` (@${ctx.store.user(e.assigneeId)?.handle ?? '?'})` : ''}`)
+        .join('; ')}`,
+    );
+  const promises = entries.filter((e) => e.type === 'promise').slice(0, 6);
+  if (promises.length)
+    lines.push(
+      `Promises: ${promises.map((e) => `${e.title}${e.dueAt ? ` (due ${new Date(e.dueAt).toISOString().slice(0, 10)})` : ''}`).join('; ')}`,
+    );
+  const waiting = entries.filter((e) => e.type === 'conflict').slice(0, 4);
+  if (waiting.length) lines.push(`Waiting for a person: ${waiting.map((e) => e.title).join('; ')}`);
+  const summary = ctx.store.currentSummary(main.id)?.body || ctx.store.summaries(main.id).at(-1)?.body;
+  if (summary) lines.push(`So far: ${summary}`);
+  return lines.length ? [lines.join('\n')] : [];
 }
 
 function planSection(ctx: Ctx, thread: Thread, full: boolean): string[] {
@@ -228,14 +268,25 @@ export function replyContext(
         items: [brief.body],
       });
   }
+  const full = agent.template === 'planner' || agent.template === 'evaluator';
+  sections.push({
+    name: 'room',
+    title: 'The room so far (brief)',
+    priority: 1,
+    cap: 1_500,
+    items: roomBrief(ctx, thread),
+  });
+  // Memory recall: entries about what this message mentions, then the best text matches.
+  const askedFor = run.triggerMessageId ? ctx.store.message(run.triggerMessageId) : null;
+  const recalled = recall(ctx, thread, `${askedFor?.body ?? ''}\n${thread.title}`, full ? 10_000 : 5_000);
+  touch(ctx.store, recalled.map((e) => e.id));
   sections.push({
     name: 'ledger',
-    title: 'Ledger (what the room has accepted)',
+    title: 'Memory that matters here',
     priority: 3,
-    cap: 4_000,
-    items: ledgerItems(ctx, thread),
+    cap: full ? 3_000 : 1_500,
+    items: recalled.map((e) => entryLine(e, ctx)),
   });
-  const full = agent.template === 'planner' || agent.template === 'evaluator';
   sections.push({
     name: 'plan',
     title: 'Current plan',
@@ -456,7 +507,7 @@ export function consultContext(
     ...built,
     resumePrompt: null,
     session: 'stateless',
-    tools: ['memory_read', 'memory_search'],
+    tools: ['memory_read', 'notes_search', 'memory_search'],
     maxTurns: MAX_TURNS[run.effectivePolicy],
     outputSchema: FINDINGS_JSON_SCHEMA as unknown as Record<string, unknown>,
   };

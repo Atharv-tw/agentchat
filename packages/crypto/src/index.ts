@@ -131,16 +131,17 @@ export function decrypt(scopeKey: string, ciphertext: string, aad: string): stri
 
 /** The part of an event the server can read. Everything else is in `ct`. */
 export type EventHeader = {
-  roomId: string;
+  /** The room id, or `user:<id>` for one person's own stream. */
+  stream: string;
   eventId: string;
   threadId: string | null;
-  kind: 'msg' | 'mem' | 'meta';
+  kind: 'msg' | 'mem';
   scope: string;
   epoch: number;
   authorDevice: string;
-  itemId?: string | null;
-  baseRev?: number | null;
-  routing?: unknown;
+  /** Compare-and-set revisions this event was built on. */
+  items: { id: string; rev: number }[];
+  routing: unknown;
 };
 
 export const headerAad = (header: EventHeader): string => canonical(header);

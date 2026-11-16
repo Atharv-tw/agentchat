@@ -3,6 +3,7 @@ import type { LedgerEntry, LedgerType, Room, Thread } from '@agentchat/protocol'
 import type { HubApi } from './api';
 
 const COMMANDS: Record<string, LedgerType> = {
+  promise: 'promise',
   decide: 'decision',
   decision: 'decision',
   task: 'task',
@@ -18,6 +19,8 @@ const NOUN: Record<LedgerType, string> = {
   question: 'a question',
   risk: 'a risk',
   revision: 'a plan revision',
+  promise: 'a promise',
+  conflict: 'something to settle',
 };
 
 export function entryChanged(hub: HubApi, entry: LedgerEntry): void {

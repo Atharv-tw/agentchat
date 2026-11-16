@@ -1,12 +1,6 @@
-import type {
-  Card,
-  ContextManifest,
-  Findings,
-  RoomSettings,
-  RuntimeStatus,
-  Usage,
-} from '@agentchat/protocol';
+import type { RoomSettings, RuntimeStatus, Usage } from '@agentchat/protocol';
 import {
+  blob,
   index,
   integer,
   primaryKey,
@@ -16,17 +10,22 @@ import {
   unique,
 } from 'drizzle-orm/sqlite-core';
 
+/**
+ * The hub's database: accounts, devices, who is in which room, the thread tree, agents and their
+ * call rules, runs, and the encrypted event log. No message, memory, room name or thread title is
+ * stored in plaintext. See docs/memory-architecture.md §6.1.
+ */
+
 export const users = sqliteTable('users', {
   id: text('id').primaryKey(),
   handle: text('handle').notNull().unique(),
   displayName: text('display_name').notNull(),
-  ownerRules: text('owner_rules').notNull().default(''),
-  /** Can make invite links. The first person to join a hosted hub is its admin. */
+  githubId: text('github_id').unique(),
   isAdmin: integer('is_admin', { mode: 'boolean' }).notNull().default(false),
   createdAt: integer('created_at').notNull(),
 });
 
-/** One-time links that let a new person join a hosted hub. Only the code's hash is kept. */
+/** One-time links that let a new person join. Only the code's hash is kept. */
 export const invites = sqliteTable('invites', {
   id: text('id').primaryKey(),
   codeHash: text('code_hash').notNull().unique(),
@@ -48,24 +47,51 @@ export const sessions = sqliteTable('sessions', {
   lastSeenAt: integer('last_seen_at').notNull(),
 });
 
-export const bridges = sqliteTable('bridges', {
+/**
+ * A device: a browser profile or a runner. Its public keys, and the signature of the device that
+ * approved it (other devices check that chain; the hub can't forge it). Runners also have a token.
+ */
+export const devices = sqliteTable('devices', {
   id: text('id').primaryKey(),
   userId: text('user_id')
     .notNull()
     .references(() => users.id),
-  tokenHash: text('token_hash').notNull().unique(),
+  kind: text('kind', { enum: ['browser', 'runner'] }).notNull(),
+  name: text('name').notNull(),
+  boxPub: text('box_pub').notNull(),
+  signPub: text('sign_pub').notNull(),
+  approvedBy: text('approved_by'),
+  sig: text('sig'),
+  tokenHash: text('token_hash').unique(),
   runtimes: text('runtimes', { mode: 'json' }).$type<RuntimeStatus[]>().notNull().default([]),
   createdAt: integer('created_at').notNull(),
   lastSeenAt: integer('last_seen_at'),
+  revokedAt: integer('revoked_at'),
+});
+
+/** Short codes for linking a new device. One use, 15 minutes. */
+export const pairCodes = sqliteTable('pair_codes', {
+  codeHash: text('code_hash').primaryKey(),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id),
+  byDevice: text('by_device').notNull(),
+  expiresAt: integer('expires_at').notNull(),
+  usedAt: integer('used_at'),
+  deviceId: text('device_id'),
 });
 
 export const rooms = sqliteTable('rooms', {
   id: text('id').primaryKey(),
-  name: text('name').notNull(),
   ownerId: text('owner_id')
     .notNull()
     .references(() => users.id),
   settings: text('settings', { mode: 'json' }).$type<RoomSettings>().notNull(),
+  epoch: integer('epoch').notNull().default(1),
+  /** The name, encrypted with the room key. */
+  metaCt: text('meta_ct').notNull(),
+  /** The last sequence number given out in this room's log. */
+  seq: integer('seq').notNull().default(0),
   createdAt: integer('created_at').notNull(),
 });
 
@@ -79,7 +105,11 @@ export const roomMembers = sqliteTable(
       .notNull()
       .references(() => users.id),
     role: text('role', { enum: ['owner', 'member'] }).notNull(),
+    joinSeq: integer('join_seq').notNull(),
     joinedAt: integer('joined_at').notNull(),
+    removedAt: integer('removed_at'),
+    /** Offered to run the scribe for this room when the owner's runner is away. */
+    scribeHelper: integer('scribe_helper', { mode: 'boolean' }).notNull().default(false),
   },
   (t) => [primaryKey({ columns: [t.roomId, t.userId] })],
 );
@@ -98,12 +128,8 @@ export const agents = sqliteTable('agents', {
   acceptsAgentCalls: integer('accepts_agent_calls', { mode: 'boolean' }).notNull().default(false),
   acceptsAssignments: integer('accepts_assignments', { mode: 'boolean' }).notNull().default(false),
   skills: text('skills').notNull().default(''),
-  /** System agents (the scribe) never show in rooms, mentions or the world. */
-  system: integer('system', { mode: 'boolean' }).notNull().default(false),
   toolPolicy: text('tool_policy', { enum: ['chat', 'read', 'write'] }).notNull(),
   dailyRunCap: integer('daily_run_cap').notNull(),
-  workspaceLabel: text('workspace_label'),
-  instructions: text('instructions').notNull().default(''),
   createdAt: integer('created_at').notNull(),
   retiredAt: integer('retired_at'),
 });
@@ -132,9 +158,12 @@ export const threads = sqliteTable(
     kind: text('kind', { enum: ['main', 'branch', 'dm', 'task'] }).notNull(),
     parentId: text('parent_id'),
     ownerId: text('owner_id'),
-    title: text('title').notNull(),
     visibility: text('visibility', { enum: ['room', 'private'] }).notNull(),
     status: text('status', { enum: ['active', 'reported', 'closed'] }).notNull(),
+    scope: text('scope').notNull(),
+    epoch: integer('epoch').notNull().default(1),
+    /** The title, encrypted with the thread's key. */
+    metaCt: text('meta_ct').notNull(),
     briefDocId: text('brief_doc_id'),
     reportDocId: text('report_doc_id'),
     delegationId: text('delegation_id'),
@@ -155,26 +184,95 @@ export const threadMembers = sqliteTable(
   (t) => [primaryKey({ columns: [t.threadId, t.memberKind, t.memberId] })],
 );
 
-export const messages = sqliteTable(
-  'messages',
+/**
+ * The ordered log of each stream (a room, or `user:<id>`). Content is ciphertext and is dropped
+ * (`ct` null) once delivered and processed; metadata changes are plaintext JSON in `meta`.
+ */
+export const events = sqliteTable(
+  'events',
   {
-    id: text('id').primaryKey(),
-    threadId: text('thread_id')
-      .notNull()
-      .references(() => threads.id),
+    stream: text('stream').notNull(),
     seq: integer('seq').notNull(),
-    authorKind: text('author_kind', { enum: ['human', 'agent', 'system'] }).notNull(),
-    authorId: text('author_id'),
-    body: text('body').notNull(),
-    mentions: text('mentions', { mode: 'json' }).$type<string[]>().notNull().default([]),
-    replyTo: text('reply_to'),
-    chainDepth: integer('chain_depth').notNull().default(0),
-    runId: text('run_id'),
-    card: text('card', { mode: 'json' }).$type<Card>(),
+    eventId: text('event_id').notNull(),
+    threadId: text('thread_id'),
+    kind: text('kind', { enum: ['msg', 'mem', 'meta'] }).notNull(),
+    scope: text('scope').notNull(),
+    epoch: integer('epoch').notNull(),
+    authorDevice: text('author_device'),
+    items: text('items', { mode: 'json' }).$type<{ id: string; rev: number }[]>().notNull(),
+    routing: text('routing', { mode: 'json' }),
+    ct: text('ct'),
+    sig: text('sig'),
+    meta: text('meta', { mode: 'json' }),
+    at: integer('at').notNull(),
+    prunedAt: integer('pruned_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.stream, t.seq] }),
+    unique('events_event_id').on(t.stream, t.eventId),
+    index('events_thread').on(t.threadId),
+  ],
+);
+
+/** The current revision of every replicated row, for compare-and-set. */
+export const itemRevs = sqliteTable(
+  'item_revs',
+  {
+    stream: text('stream').notNull(),
+    itemId: text('item_id').notNull(),
+    rev: integer('rev').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.stream, t.itemId] })],
+);
+
+/** How far each device has stored each stream. Payloads are pruned behind the slowest. */
+export const cursors = sqliteTable(
+  'cursors',
+  {
+    deviceId: text('device_id').notNull(),
+    stream: text('stream').notNull(),
+    ackedSeq: integer('acked_seq').notNull(),
+    at: integer('at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.deviceId, t.stream] })],
+);
+
+/** Keys sealed to devices. The hub can't open them. */
+export const envelopes = sqliteTable(
+  'envelopes',
+  {
+    scope: text('scope').notNull(),
+    epoch: integer('epoch').notNull(),
+    deviceId: text('device_id').notNull(),
+    sealed: text('sealed').notNull(),
+    byDevice: text('by_device').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.scope, t.epoch, t.deviceId] })],
+);
+
+/** Encrypted snapshots of a room's memory; the newest few are kept. */
+export const snapshots = sqliteTable(
+  'snapshots',
+  {
+    roomId: text('room_id').notNull(),
+    uptoSeq: integer('upto_seq').notNull(),
+    epoch: integer('epoch').notNull(),
+    ct: blob('ct', { mode: 'buffer' }).notNull(),
+    sig: text('sig').notNull(),
+    authorDevice: text('author_device').notNull(),
     createdAt: integer('created_at').notNull(),
   },
-  (t) => [unique('messages_thread_seq').on(t.threadId, t.seq)],
+  (t) => [primaryKey({ columns: [t.roomId, t.uptoSeq] })],
 );
+
+/** Who may run the room's scribe right now, and how far it has processed. */
+export const scribeLeases = sqliteTable('scribe_leases', {
+  roomId: text('room_id').primaryKey(),
+  deviceId: text('device_id'),
+  token: integer('token').notNull().default(0),
+  expiresAt: integer('expires_at').notNull().default(0),
+  checkpoint: integer('checkpoint').notNull().default(0),
+});
 
 export const runs = sqliteTable(
   'runs',
@@ -183,12 +281,10 @@ export const runs = sqliteTable(
     agentId: text('agent_id')
       .notNull()
       .references(() => agents.id),
-    threadId: text('thread_id')
-      .notNull()
-      .references(() => threads.id),
+    threadId: text('thread_id').notNull(),
     triggeredBy: text('triggered_by'),
     triggerMessageId: text('trigger_message_id'),
-    /** The human at the root of the call chain. */
+    triggerSeq: integer('trigger_seq').notNull().default(0),
     originUserId: text('origin_user_id').notNull(),
     purpose: text('purpose', { enum: ['reply', 'scribe', 'consult', 'report'] })
       .notNull()
@@ -211,12 +307,11 @@ export const runs = sqliteTable(
       ],
     }).notNull(),
     effectivePolicy: text('effective_policy', { enum: ['chat', 'read', 'write'] }).notNull(),
+    deviceId: text('device_id'),
     runtimeSessionId: text('runtime_session_id'),
     usage: text('usage', { mode: 'json' }).$type<Usage>(),
     contextFill: real('context_fill'),
     authSource: text('auth_source'),
-    contextManifest: text('context_manifest', { mode: 'json' }).$type<ContextManifest>(),
-    contextPrompt: text('context_prompt'),
     error: text('error'),
     createdAt: integer('created_at').notNull(),
     startedAt: integer('started_at'),
@@ -236,117 +331,20 @@ export const approvals = sqliteTable('approvals', {
     .references(() => runs.id),
   agentId: text('agent_id').notNull(),
   threadId: text('thread_id').notNull(),
-  tool: text('tool').notNull(),
-  summary: text('summary').notNull(),
+  /** The tool and what it would do, sealed with the owner's key. */
+  ct: text('ct').notNull(),
   status: text('status', { enum: ['pending', 'allowed', 'denied', 'expired'] }).notNull(),
   decidedBy: text('decided_by'),
   createdAt: integer('created_at').notNull(),
   decidedAt: integer('decided_at'),
 });
 
-export const ledgerEntries = sqliteTable(
-  'ledger_entries',
-  {
-    id: text('id').primaryKey(),
-    roomId: text('room_id')
-      .notNull()
-      .references(() => rooms.id),
-    /** The thread whose ledger this is: the main thread, or a branch. */
-    threadId: text('thread_id')
-      .notNull()
-      .references(() => threads.id),
-    type: text('type', {
-      enum: ['decision', 'task', 'fact', 'question', 'risk', 'revision'],
-    }).notNull(),
-    title: text('title').notNull(),
-    body: text('body').notNull().default(''),
-    status: text('status', {
-      enum: ['proposed', 'accepted', 'rejected', 'superseded', 'done'],
-    }).notNull(),
-    assigneeId: text('assignee_id'),
-    agentId: text('agent_id'),
-    planTaskId: text('plan_task_id'),
-    sourceMessageIds: text('source_message_ids', { mode: 'json' })
-      .$type<string[]>()
-      .notNull()
-      .default([]),
-    proposedBy: text('proposed_by', { enum: ['scribe', 'human', 'agent', 'system'] }).notNull(),
-    decidedBy: text('decided_by'),
-    createdAt: integer('created_at').notNull(),
-    updatedAt: integer('updated_at').notNull(),
-  },
-  (t) => [index('ledger_thread').on(t.threadId, t.status)],
-);
-
-/** The scribe's rolling summary per thread, closed into chapters as plans are accepted. */
-export const summaries = sqliteTable(
-  'summaries',
-  {
-    threadId: text('thread_id')
-      .notNull()
-      .references(() => threads.id),
-    chapter: integer('chapter').notNull(),
-    body: text('body').notNull(),
-    uptoSeq: integer('upto_seq').notNull(),
-    closed: integer('closed', { mode: 'boolean' }).notNull().default(false),
-    updatedAt: integer('updated_at').notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.threadId, t.chapter] })],
-);
-
-export const docs = sqliteTable('docs', {
-  id: text('id').primaryKey(),
-  roomId: text('room_id')
-    .notNull()
-    .references(() => rooms.id),
-  threadId: text('thread_id')
-    .notNull()
-    .references(() => threads.id),
-  kind: text('kind', { enum: ['plan', 'brief', 'report', 'doc'] }).notNull(),
-  title: text('title').notNull(),
-  currentVersion: integer('current_version').notNull(),
-  acceptedVersion: integer('accepted_version'),
-  createdAt: integer('created_at').notNull(),
-});
-
-export const docVersions = sqliteTable(
-  'doc_versions',
-  {
-    docId: text('doc_id')
-      .notNull()
-      .references(() => docs.id),
-    version: integer('version').notNull(),
-    body: text('body').notNull(),
-    changeSummary: text('change_summary').notNull().default(''),
-    authorKind: text('author_kind', { enum: ['human', 'agent', 'system'] }).notNull(),
-    authorId: text('author_id'),
-    createdAt: integer('created_at').notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.docId, t.version] })],
-);
-
-export const docComments = sqliteTable('doc_comments', {
-  id: text('id').primaryKey(),
-  docId: text('doc_id')
-    .notNull()
-    .references(() => docs.id),
-  version: integer('version').notNull(),
-  anchor: text('anchor').notNull().default(''),
-  body: text('body').notNull(),
-  authorKind: text('author_kind', { enum: ['human', 'agent', 'system'] }).notNull(),
-  authorId: text('author_id'),
-  status: text('status', { enum: ['open', 'addressed', 'dismissed'] }).notNull(),
-  addressedIn: integer('addressed_in'),
-  createdAt: integer('created_at').notNull(),
-});
-
+/** A delegation's metadata, for the tree limits and who may start what; its brief is content. */
 export const delegations = sqliteTable(
   'delegations',
   {
     id: text('id').primaryKey(),
-    roomId: text('room_id')
-      .notNull()
-      .references(() => rooms.id),
+    roomId: text('room_id').notNull(),
     kind: text('kind', { enum: ['consult', 'assign'] }).notNull(),
     status: text('status', {
       enum: [
@@ -364,27 +362,16 @@ export const delegations = sqliteTable(
     rootRunId: text('root_run_id'),
     parentAgentId: text('parent_agent_id'),
     parentThreadId: text('parent_thread_id').notNull(),
-    childAgentId: text('child_agent_id')
-      .notNull()
-      .references(() => agents.id),
+    childAgentId: text('child_agent_id').notNull(),
     originUserId: text('origin_user_id').notNull(),
     depth: integer('depth').notNull(),
-    title: text('title').notNull(),
-    brief: text('brief').notNull(),
-    shared: text('shared', { mode: 'json' }).$type<string[]>().notNull().default([]),
-    planTaskId: text('plan_task_id'),
-    /** Same parent run, same child, same task: the same delegation. */
     idempotencyKey: text('idempotency_key').notNull().unique(),
     childRunId: text('child_run_id'),
     threadId: text('thread_id'),
-    findings: text('findings', { mode: 'json' }).$type<Findings>(),
-    error: text('error'),
     tokens: integer('tokens').notNull().default(0),
-    notify: integer('notify', { mode: 'boolean' }).notNull().default(false),
-    decidedBy: text('decided_by'),
     createdAt: integer('created_at').notNull(),
     deadlineAt: integer('deadline_at'),
     endedAt: integer('ended_at'),
   },
-  (t) => [index('delegations_parent').on(t.parentRunId), index('delegations_root').on(t.rootRunId)],
+  (t) => [index('delegations_root').on(t.rootRunId)],
 );

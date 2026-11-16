@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import type { User } from '@agentchat/protocol';
+import type { PublicUser } from '@agentchat/protocol';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { hashToken, newToken } from './ids';
 import type { Store } from './store';
@@ -51,7 +51,7 @@ function limiter(perWindow: number, windowMs: number) {
   };
 }
 
-export function sessionUser(store: Store, req: FastifyRequest): User | null {
+export function sessionUser(store: Store, req: FastifyRequest): PublicUser | null {
   const token = cookieValue(req, COOKIE);
   return token ? store.userBySession(hashToken(token)) : null;
 }
@@ -142,14 +142,5 @@ export function registerAuth(app: FastifyInstance, store: Store, opts: AuthOptio
     const code = newToken();
     store.createInvite(hashToken(code), me.id, INVITE_TTL);
     return { url: `${base(req)}/?invite=${code}`, expiresAt: Date.now() + INVITE_TTL };
-  });
-
-  /** A device token for this person's bridge, shown once as a command to run on their laptop. */
-  app.post('/api/bridges', async (req, reply) => {
-    const me = sessionUser(store, req);
-    if (!me) return reply.code(401).send({ error: 'Sign in first.' });
-    const token = newToken();
-    store.createBridge(me.id, hashToken(token));
-    return { token, hub: base(req) };
   });
 }
