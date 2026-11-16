@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
-  type EventHeader,
   certifyDevice,
   decrypt,
+  type EventHeader,
   encrypt,
   generateDeviceKeys,
   headerAad,
