@@ -1,6 +1,6 @@
 # Memory architecture: local-first, encrypted, shared
 
-Status: design, built on branch `product/launch`. Started 2026-11-17. This is a living document:
+Status: built on branch `product/launch` (the engine is `packages/engine`, the relay `apps/hub/src/relay.ts`). Started 2026-11-17. This is a living document:
 the decision log at the end is append-only, and claims that change keep a
 `(Superseded YYYY-MM-DD: was "…")` trace.
 
@@ -635,19 +635,19 @@ on the small model. It:
 
 From `pnpm memory-evals` (scripts/memory-evals.ts): a synthetic room with 300 messages and 64 memory entries, in a local database, with no model. Run on 2026-11-17.
 
-| Measure | Before (every accepted entry, capped at 4k) | After (brief + keyed recall) |
-| --- | --- | --- |
-| Memory tokens in a reply prompt (median of 3 questions) | 1,542 | 279 (−82%) |
-| "What price did we pick?" after the decision changed | both prices, old and new | only the new one |
-| "Where is D-652?" (an id mentioned once in 300 messages) | in the list if it fit under the cap | recalled by its key |
+| Measure                                                  | Before (every accepted entry, capped at 4k) | After (brief + keyed recall) |
+| -------------------------------------------------------- | ------------------------------------------- | ---------------------------- |
+| Memory tokens in a reply prompt (median of 3 questions)  | 1,542                                       | 279 (−82%)                   |
+| "What price did we pick?" after the decision changed     | both prices, old and new                    | only the new one             |
+| "Where is D-652?" (an id mentioned once in 300 messages) | in the list if it fit under the cap         | recalled by its key          |
 
-| Scenario | Result |
-| --- | --- |
-| A changed decision recalls only the new one | pass |
-| An open promise shows in the room brief with its date | pass |
-| An id mentioned once is recalled after 300 messages | pass |
+| Scenario                                                 | Result                                                     |
+| -------------------------------------------------------- | ---------------------------------------------------------- |
+| A changed decision recalls only the new one              | pass                                                       |
+| An open promise shows in the room brief with its date    | pass                                                       |
+| An id mentioned once is recalled after 300 messages      | pass                                                       |
 | A pasted message never becomes a kept decision by itself | pass (kept as `proposed`, source `pasted`, low confidence) |
-| Tidy-up folds duplicates into one | pass |
+| Tidy-up folds duplicates into one                        | pass                                                       |
 
 **Still to measure:** real-model runs (the scribe on Haiku extracting promises and keys) and tokens over a real week of use.
 
@@ -678,4 +678,3 @@ From `pnpm memory-evals` (scripts/memory-evals.ts): a synthetic room with 300 me
 - 2026-11-17: **The tidy-up pass is code only** (folds duplicates, retires facts unused for 30 days, flags decisions that share keys but differ). A model-based tidy-up (rewriting the brief) was left out: the brief is built by code from memory, which keeps it free and cacheable.
 - 2026-11-17: **Agents offer private notes to shared memory with `memory_offer`;** an offer lands as a proposal from the agent and counts only once a person keeps it.
 - 2026-11-17: **System lines the hub must write (someone joined, a call refused, an agent asleep) are plaintext codes with ids** ("notices"), rendered as text on devices. The hub writes no message text.
-
