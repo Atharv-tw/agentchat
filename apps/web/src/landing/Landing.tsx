@@ -9,16 +9,7 @@ import './landing.css';
 export function Landing({ github }: { github: boolean }) {
   const [signIn, setSignIn] = useState(false);
   const start = github ? '/auth/github' : undefined;
-  const Start = ({ big = false, label }: { big?: boolean; label: string }) =>
-    start ? (
-      <a className={`l-btn ${big ? 'big' : ''}`} href={start}>
-        <GitHubMark /> {label}
-      </a>
-    ) : (
-      <button type="button" className={`l-btn ${big ? 'big' : ''}`} onClick={() => setSignIn(true)}>
-        {label}
-      </button>
-    );
+  const open = () => setSignIn(true);
   return (
     <div className="landing">
       {signIn && <SignInBox onClose={() => setSignIn(false)} />}
@@ -43,7 +34,12 @@ export function Landing({ github }: { github: boolean }) {
               Sign in
             </button>
           )}
-          <Start label={github ? 'Sign up free' : 'Get started'} />
+          <StartButton
+            big={false}
+            href={start}
+            onSignIn={open}
+            label={github ? 'Sign up free' : 'Get started'}
+          />
         </div>
       </nav>
 
@@ -61,7 +57,12 @@ export function Landing({ github }: { github: boolean }) {
           work at their desks, remember what you decided, and run on <u>your own plan</u>.
         </p>
         <div className="l-cta">
-          <Start big label={github ? 'Sign up with GitHub — free' : 'Get started'} />
+          <StartButton
+            big
+            href={start}
+            onSignIn={open}
+            label={github ? 'Sign up with GitHub — free' : 'Get started'}
+          />
           <a className="l-ghost" href="#see">
             See the app ↓
           </a>
@@ -206,7 +207,12 @@ export function Landing({ github }: { github: boolean }) {
 
       <section className="l-final">
         <h2>Bring your agents. Bring your friends.</h2>
-        <Start big label={github ? 'Sign up with GitHub — free' : 'Get started'} />
+        <StartButton
+          big
+          href={start}
+          onSignIn={open}
+          label={github ? 'Sign up with GitHub — free' : 'Get started'}
+        />
       </section>
 
       <footer className="l-footer">
@@ -222,6 +228,29 @@ export function Landing({ github }: { github: boolean }) {
         </div>
       </footer>
     </div>
+  );
+}
+
+/** The way in: GitHub when the server has it, otherwise how to get an invite. */
+function StartButton({
+  big,
+  label,
+  href,
+  onSignIn,
+}: {
+  big: boolean;
+  label: string;
+  href?: string;
+  onSignIn: () => void;
+}) {
+  return href ? (
+    <a className={`l-btn ${big ? 'big' : ''}`} href={href}>
+      <GitHubMark /> {label}
+    </a>
+  ) : (
+    <button type="button" className={`l-btn ${big ? 'big' : ''}`} onClick={onSignIn}>
+      {label}
+    </button>
   );
 }
 
@@ -341,6 +370,7 @@ function HeroDemo() {
   return (
     <div
       className="l-shot"
+      role="img"
       aria-label="A demo: a question in the chat, the planner asks the researcher, then answers, and the scribe notes a decision and a promise"
     >
       <div className="l-shot-world">
@@ -607,7 +637,7 @@ const CHAT = [
 function MemoryDemo() {
   const step = useTimeline(CHAT.length * 2, 1100, 4);
   return (
-    <div className="l-memdemo" aria-label="Messages in a chat turning into memory notes">
+    <div className="l-memdemo" role="img" aria-label="Messages in a chat turning into memory notes">
       <div className="l-col">
         <div className="l-label">The chat</div>
         {CHAT.map((m, n) =>
