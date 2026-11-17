@@ -112,6 +112,15 @@ export class AgentWork {
     return this.engine.store;
   }
 
+  /** Sets up an agent's folder here; one that can't be set up never stops the others. */
+  private provision(agentId: string, name: string, workspacePath: string | null): void {
+    try {
+      this.host.provision(agentId, name, workspacePath);
+    } catch (err) {
+      this.log(`couldn't set up @${name}: ${(err as Error).message}`);
+    }
+  }
+
   private async ready(): Promise<void> {
     await this.engine.ensureUserKey().catch(() => {});
     const runtimes = await this.host.runtimes();
@@ -120,7 +129,7 @@ export class AgentWork {
     const me = this.engine.me!.id;
     for (const a of this.store.agentsForOwner(me)) {
       const priv = this.store.agentPrivate(a.id);
-      this.host.provision(a.id, a.name, priv?.workspacePath ?? null);
+      this.provision(a.id, a.name, priv?.workspacePath ?? null);
     }
     await this.leaseTick();
     if (!this.leaseTimer) {
@@ -336,7 +345,7 @@ export class AgentWork {
       if (op.t === 'user_jobs' && op.v.status === 'waiting') void this.runJob(op.k);
       if (op.t === 'agent_private') {
         const a = this.store.agent(op.k);
-        if (a) this.host.provision(a.id, a.name, (op.v.workspace_path as string | null) ?? null);
+        if (a) this.provision(a.id, a.name, (op.v.workspace_path as string | null) ?? null);
       }
     }
   }

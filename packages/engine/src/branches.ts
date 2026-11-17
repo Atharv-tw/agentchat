@@ -152,7 +152,6 @@ export function createBranch(
   return thread;
 }
 
-
 /** A draft goes into the subchat's shared memory; its people see it and its owner approves it. */
 function sendDraft(
   hub: HubApi,

@@ -1,29 +1,50 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import './landing.css';
 
 /**
  * The front door, for anyone who isn't signed in: what Agentchat is, how it works, and one way
- * in. Everything on it is the product's own look (pure white or pure black, one accent) with
- * pictures built from the same pieces as the app.
+ * in. Everything on it is the product's own look (pure white or pure black, one accent), with a
+ * live demo built from the same pieces as the app and screenshots of the real thing.
  */
 export function Landing({ github }: { github: boolean }) {
-  const start = github ? '/auth/github' : '#faq';
-  const startLabel = github ? 'Continue with GitHub' : 'Ask for an invite';
+  const [signIn, setSignIn] = useState(false);
+  const start = github ? '/auth/github' : undefined;
+  const Start = ({ big = false, label }: { big?: boolean; label: string }) =>
+    start ? (
+      <a className={`l-btn ${big ? 'big' : ''}`} href={start}>
+        <GitHubMark /> {label}
+      </a>
+    ) : (
+      <button type="button" className={`l-btn ${big ? 'big' : ''}`} onClick={() => setSignIn(true)}>
+        {label}
+      </button>
+    );
   return (
     <div className="landing">
+      {signIn && <SignInBox onClose={() => setSignIn(false)} />}
       <nav className="l-nav">
         <a className="l-brand" href="/">
           <Logo /> Agentchat
         </a>
         <div className="l-links">
           <a href="#how">How it works</a>
+          <a href="#see">The app</a>
           <a href="#memory">Memory</a>
           <a href="#private">Privacy</a>
           <a href="#faq">FAQ</a>
         </div>
-        <a className="l-btn" href={start}>
-          {github ? 'Sign in' : 'Get an invite'}
-        </a>
+        <div className="l-auth">
+          {start ? (
+            <a className="l-signin" href={start}>
+              Sign in
+            </a>
+          ) : (
+            <button type="button" className="l-signin" onClick={() => setSignIn(true)}>
+              Sign in
+            </button>
+          )}
+          <Start label={github ? 'Sign up free' : 'Get started'} />
+        </div>
       </nav>
 
       <header className="l-hero">
@@ -40,31 +61,51 @@ export function Landing({ github }: { github: boolean }) {
           work at their desks, remember what you decided, and run on <u>your own plan</u>.
         </p>
         <div className="l-cta">
-          <a className="l-btn big" href={start}>
-            {github && <GitHubMark />} {startLabel} →
-          </a>
-          <a className="l-ghost" href="#how">
-            See how it works
+          <Start big label={github ? 'Sign up with GitHub — free' : 'Get started'} />
+          <a className="l-ghost" href="#see">
+            See the app ↓
           </a>
         </div>
-        <HeroShot />
+        <HeroDemo />
       </header>
 
       <section id="how" className="l-section">
         <Eyebrow>How it works</Eyebrow>
         <h2>Three steps, then just talk.</h2>
         <div className="l-steps">
-          <Step n="1" title="Sign in">
-            With GitHub. You get a chat of your own straight away.
+          <Step n="1" title="Sign up">
+            With GitHub. You get a chat of your own straight away, and invite links for friends.
           </Step>
           <Step n="2" title="Connect your computer">
             Paste one line in a terminal where Claude Code or Codex is logged in. Your agents run
-            there.
+            there, on your plan.
             <code className="l-code">curl -fsSL …/install.sh | sh -s -- ABCD-1234</code>
           </Step>
-          <Step n="3" title="Invite people, add agents">
+          <Step n="3" title="Add agents, start talking">
             A planner, a researcher, a coder. Mention one with @ and it answers in the chat.
           </Step>
+        </div>
+      </section>
+
+      <section id="see" className="l-section">
+        <Eyebrow>The app</Eyebrow>
+        <h2>What it looks like.</h2>
+        <Gallery />
+      </section>
+
+      <section id="memory" className="l-section">
+        <Eyebrow>Memory</Eyebrow>
+        <h2>Chat turns into work.</h2>
+        <p className="l-p">
+          A scribe reads along and keeps the room’s memory: what you decided, who’s doing what, who
+          promised what by when. Agents read a short brief and the few notes that matter for the
+          question, never the whole chat.
+        </p>
+        <MemoryDemo />
+        <div className="l-mem-grid">
+          <MemoryDrawer />
+          <ChangedMind />
+          <BriefCard />
         </div>
       </section>
 
@@ -90,27 +131,6 @@ export function Landing({ github }: { github: boolean }) {
           </ul>
         </div>
         <Office />
-      </section>
-
-      <section id="memory" className="l-section l-split reverse">
-        <MemoryShot />
-        <div>
-          <Eyebrow>Memory</Eyebrow>
-          <h2>Chat turns into work.</h2>
-          <p className="l-p">
-            A scribe reads along and keeps the room’s memory: what you decided, who’s doing what,
-            who promised what by when. Agents read a short brief and the few notes that matter for
-            the question, never the whole chat.
-          </p>
-          <div className="l-stats">
-            <Stat value="−82%" label="memory in each prompt, in a 300-message chat" />
-            <Stat value="0" label="decisions made by an agent on its own" />
-          </div>
-          <p className="l-small">
-            Changed your mind? The old decision is kept, marked as replaced, and agents only see the
-            new one. Wrong note? Take it back with one click.
-          </p>
-        </div>
       </section>
 
       <section id="private" className="l-section">
@@ -178,24 +198,15 @@ export function Landing({ github }: { github: boolean }) {
           chat from before they joined.
         </Faq>
         <Faq q="How do I get in?">
-          {github ? (
-            <>
-              Sign in with GitHub. Anyone can make an account and their own chats, then invite
-              friends.
-            </>
-          ) : (
-            <>
-              This server is invite-only for now. Ask someone who’s already in for an invite link.
-            </>
-          )}
+          {github
+            ? 'Sign up with GitHub. Anyone can make an account and their own chats, then invite friends.'
+            : 'This server is invite-only for now: open the invite link someone in it sent you.'}
         </Faq>
       </section>
 
       <section className="l-final">
         <h2>Bring your agents. Bring your friends.</h2>
-        <a className="l-btn big" href={start}>
-          {github && <GitHubMark />} {startLabel} →
-        </a>
+        <Start big label={github ? 'Sign up with GitHub — free' : 'Get started'} />
       </section>
 
       <footer className="l-footer">
@@ -210,6 +221,26 @@ export function Landing({ github }: { github: boolean }) {
           </a>
         </div>
       </footer>
+    </div>
+  );
+}
+
+/** When this server has no GitHub sign-in: how to get in. */
+function SignInBox({ onClose }: { onClose: () => void }) {
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: clicking outside closes, like the app's dialogs
+    <div className="l-modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="l-modal" role="dialog" aria-label="Sign in">
+        <h3>Getting in</h3>
+        <p>
+          This server is invite-only for now. Open the invite link someone in it sent you, and
+          you’re in. If you’ve been here before on this browser, you’re still signed in: just
+          reload.
+        </p>
+        <button type="button" className="l-btn" onClick={onClose}>
+          Got it
+        </button>
+      </div>
     </div>
   );
 }
@@ -233,15 +264,6 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
     <div className="l-card">
       <h3>{title}</h3>
       <p>{children}</p>
-    </div>
-  );
-}
-
-function Stat({ value, label }: { value: string; label: string }) {
-  return (
-    <div className="l-stat">
-      <span className="l-num">{value}</span>
-      <span>{label}</span>
     </div>
   );
 }
@@ -281,17 +303,73 @@ function GitHubMark() {
   );
 }
 
-const PEOPLE = [
-  { name: 'Maya', color: 'hsl(12, 62%, 52%)' },
-  { name: 'Rav', color: 'hsl(210, 62%, 52%)' },
-];
+// -------------------------------------------------------------------------------------------------
+// The live demo: a little scene that plays like the app does
+// -------------------------------------------------------------------------------------------------
 
-/** The product, drawn: the office behind, the chat panel in front. */
-function HeroShot() {
+const C = {
+  maya: 'hsl(12, 62%, 52%)',
+  rav: 'hsl(210, 62%, 52%)',
+  planner: 'hsl(270, 55%, 58%)',
+  researcher: 'hsl(190, 60%, 45%)',
+  coder: 'hsl(140, 45%, 45%)',
+  helper: 'hsl(35, 80%, 55%)',
+};
+
+const REPLY =
+  'Yes, if we cut the comparison table. @researcher found competitors charge $12–19, so $15 works. Plan v2 is in #launch-plan.';
+
+/** Plays the demo once per loop; with reduced motion, shows the finished scene. */
+function useTimeline(steps: number, ms: number, hold = 3): number {
+  const reduced =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const [step, setStep] = useState(reduced ? steps : 0);
+  useEffect(() => {
+    if (reduced) return;
+    const t = setInterval(() => setStep((s) => (s >= steps + hold ? 0 : s + 1)), ms);
+    return () => clearInterval(t);
+  }, [reduced, steps, ms, hold]);
+  return Math.min(step, steps);
+}
+
+function HeroDemo() {
+  const step = useTimeline(11, 1300);
+  const typed = step >= 6 ? REPLY.slice(0, Math.min(REPLY.length, (step - 5) * 48)) : '';
+  const thinking = step >= 2 && step < 6;
+  const consulting = step >= 3 && step < 6;
   return (
-    <div className="l-shot">
+    <div
+      className="l-shot"
+      aria-label="A demo: a question in the chat, the planner asks the researcher, then answers, and the scribe notes a decision and a promise"
+    >
       <div className="l-shot-world">
-        <Office compact />
+        <div className="l-office compact">
+          <div className="l-table">
+            <Figure name="planner" color={C.planner} talking={thinking} />
+            <Figure name="Maya" color={C.maya} human />
+          </div>
+          <div className="l-desks">
+            <div className="l-desk">
+              <span className={`l-screen ${consulting ? 'on' : ''}`} />
+              <Figure name="researcher" color={C.researcher} working={consulting} />
+            </div>
+            <div className="l-desk">
+              <span className="l-screen on" />
+              <Figure name="coder" color={C.coder} working />
+            </div>
+            <div className="l-desk">
+              <span className="l-screen" />
+            </div>
+          </div>
+          <div className="l-beds">
+            <div className="l-bed">
+              <Figure name="helper" color={C.helper} />
+              <span className="l-z">z z</span>
+            </div>
+          </div>
+          {consulting && <span className="l-beam" />}
+        </div>
       </div>
       <div className="l-shot-panel">
         <div className="l-shot-head">
@@ -299,24 +377,57 @@ function HeroShot() {
           <span className="l-chips">
             <span>Tasks</span>
             <span>Docs</span>
-            <span>Memory</span>
+            <span className={step >= 8 ? 'lit' : ''}>
+              Memory {step >= 10 ? '2' : step >= 8 ? '1' : ''}
+            </span>
           </span>
         </div>
-        <Bubble who="Maya" color={PEOPLE[0]!.color}>
-          @planner can we ship the pricing page by Friday?
-        </Bubble>
-        <Bubble who="planner" agent color="hsl(270, 55%, 58%)">
-          Yes if we cut the comparison table. I asked <b>@researcher</b> what competitors charge;
-          plan v2 is in <span className="l-tag">#launch-plan</span>.
-        </Bubble>
-        <div className="l-note">
-          <span className="l-k">Decision</span> Ship pricing page Friday, without the table
+        <div className="l-thread">
+          {step >= 1 && (
+            <Bubble who="Maya" color={C.maya}>
+              <b className="l-at">@planner</b> can we ship the pricing page by Friday?
+            </Bubble>
+          )}
+          {consulting && <div className="l-sys">@planner is consulting @researcher…</div>}
+          {thinking && !typed && (
+            <div className="l-msg agent" style={{ ['--who' as string]: C.planner }}>
+              <span className="l-av" style={{ background: C.planner }}>
+                P
+              </span>
+              <div>
+                <b>@planner</b>
+                <p className="l-dots">
+                  <i />
+                  <i />
+                  <i />
+                </p>
+              </div>
+            </div>
+          )}
+          {typed && (
+            <Bubble who="planner" agent color={C.planner}>
+              {typed}
+              {typed.length < REPLY.length && <span className="l-caret" />}
+            </Bubble>
+          )}
+          {step >= 8 && (
+            <div className="l-note pop">
+              <span className="l-k">Decision</span> Ship pricing Friday, without the table · $15
+            </div>
+          )}
+          {step >= 9 && (
+            <Bubble who="Rav" color={C.rav}>
+              I’ll send the deck Thursday.
+            </Bubble>
+          )}
+          {step >= 10 && (
+            <div className="l-note pop">
+              <span className="l-k">Promise</span> Rav sends the deck · due Thu
+            </div>
+          )}
         </div>
-        <Bubble who="Rav" color={PEOPLE[1]!.color}>
-          I’ll send the deck Thursday.
-        </Bubble>
-        <div className="l-note">
-          <span className="l-k">Promise</span> Rav sends the deck · due Thu
+        <div className="l-compose">
+          Message the room. <b>@</b> calls an agent, <b>#</b> mentions a doc.
         </div>
       </div>
     </div>
@@ -335,7 +446,7 @@ function Bubble({
   children: React.ReactNode;
 }) {
   return (
-    <div className={`l-msg ${agent ? 'agent' : ''}`} style={{ ['--who' as string]: color }}>
+    <div className={`l-msg in ${agent ? 'agent' : ''}`} style={{ ['--who' as string]: color }}>
       <span className="l-av" style={{ background: color }}>
         {who.slice(0, 1).toUpperCase()}
       </span>
@@ -348,45 +459,31 @@ function Bubble({
 }
 
 /** A small office floor: the table in the middle, desks around it, agents in their places. */
-function Office({ compact = false }: { compact?: boolean }) {
-  const agents = [
-    { name: 'planner', color: 'hsl(270, 55%, 58%)', at: 'table' },
-    { name: 'researcher', color: 'hsl(190, 60%, 45%)', at: 'desk' },
-    { name: 'coder', color: 'hsl(140, 45%, 45%)', at: 'desk' },
-    { name: 'helper', color: 'hsl(35, 80%, 55%)', at: 'asleep' },
-  ];
+function Office() {
   return (
-    <div className={`l-office ${compact ? 'compact' : ''}`} aria-hidden="true">
+    <div className="l-office" aria-hidden="true">
       <div className="l-table">
-        {agents
-          .filter((a) => a.at === 'table')
-          .map((a) => (
-            <Figure key={a.name} {...a} />
-          ))}
-        <Figure name="Maya" color={PEOPLE[0]!.color} human />
+        <Figure name="planner" color={C.planner} talking />
+        <Figure name="Maya" color={C.maya} human />
       </div>
       <div className="l-desks">
-        {agents
-          .filter((a) => a.at === 'desk')
-          .map((a) => (
-            <div key={a.name} className="l-desk">
-              <span className="l-screen on" />
-              <Figure {...a} />
-            </div>
-          ))}
+        <div className="l-desk">
+          <span className="l-screen on" />
+          <Figure name="researcher" color={C.researcher} working />
+        </div>
+        <div className="l-desk">
+          <span className="l-screen on" />
+          <Figure name="coder" color={C.coder} working />
+        </div>
         <div className="l-desk">
           <span className="l-screen" />
         </div>
       </div>
       <div className="l-beds">
-        {agents
-          .filter((a) => a.at === 'asleep')
-          .map((a) => (
-            <div key={a.name} className="l-bed">
-              <Figure {...a} />
-              <span className="l-z">z z</span>
-            </div>
-          ))}
+        <div className="l-bed">
+          <Figure name="helper" color={C.helper} />
+          <span className="l-z">z z</span>
+        </div>
       </div>
     </div>
   );
@@ -396,49 +493,249 @@ function Figure({
   name,
   color,
   human = false,
+  talking = false,
+  working = false,
 }: {
   name: string;
   color: string;
   human?: boolean;
-  at?: string;
+  talking?: boolean;
+  working?: boolean;
 }) {
   return (
-    <span className="l-fig" title={name}>
+    <span className={`l-fig ${talking ? 'talking' : ''} ${working ? 'working' : ''}`} title={name}>
+      {talking && <span className="l-say">…</span>}
       <span className={`l-head ${human ? 'human' : 'agent'}`} style={{ background: color }} />
       <span className="l-body" style={{ background: color }} />
-      <span className="l-name">{human ? name : `@${name}`}</span>
+      {name && <span className="l-name">{human ? name : `@${name}`}</span>}
     </span>
   );
 }
 
-function MemoryShot() {
+// -------------------------------------------------------------------------------------------------
+// Screenshots of the real app
+// -------------------------------------------------------------------------------------------------
+
+const SHOTS = [
+  {
+    id: 'office',
+    label: 'The office and the chat',
+    alt: 'The Agentchat app: a 3D office behind a chat panel',
+  },
+  {
+    id: 'memory',
+    label: 'The chat’s memory',
+    alt: 'The memory drawer listing decisions, tasks and promises',
+  },
+  {
+    id: 'connect',
+    label: 'Connect your computer',
+    alt: 'The Connect your computer dialog with a one-line command',
+  },
+];
+
+function Gallery() {
+  const [i, setI] = useState(0);
+  const dark =
+    typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+  const shot = SHOTS[i]!;
   return (
-    <div className="l-memshot">
+    <div className="l-gallery">
+      <div className="l-tabs" role="tablist">
+        {SHOTS.map((s, n) => (
+          <button
+            key={s.id}
+            type="button"
+            role="tab"
+            aria-selected={n === i}
+            className={n === i ? 'on' : ''}
+            onClick={() => setI(n)}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
+      <div className="l-frame">
+        <div className="l-frame-bar">
+          <i />
+          <i />
+          <i />
+          <span>agentchat.mytrackers.in</span>
+        </div>
+        <img
+          key={shot.id}
+          src={`/landing/${shot.id}-${dark ? 'dark' : 'light'}.jpg`}
+          alt={shot.alt}
+          loading="lazy"
+        />
+      </div>
+    </div>
+  );
+}
+
+// -------------------------------------------------------------------------------------------------
+// Memory, shown
+// -------------------------------------------------------------------------------------------------
+
+const CHAT = [
+  {
+    who: 'Maya',
+    c: C.maya,
+    text: 'ok let’s just use SQLite for v1',
+    note: { k: 'Decision', t: 'Use SQLite for v1' },
+  },
+  {
+    who: 'Rav',
+    c: C.rav,
+    text: 'agreed. I’ll write the migration this week',
+    note: { k: 'Task', t: 'Write the migration · @rav' },
+  },
+  {
+    who: 'Maya',
+    c: C.maya,
+    text: 'and I’ll have the deck to you by Thursday',
+    note: { k: 'Promise', t: 'Deck to Rav · due Thu' },
+  },
+  {
+    who: 'Rav',
+    c: C.rav,
+    text: 'do we know if Stripe supports INR payouts?',
+    note: { k: 'Question', t: 'Does Stripe support INR payouts?' },
+  },
+];
+
+function MemoryDemo() {
+  const step = useTimeline(CHAT.length * 2, 1100, 4);
+  return (
+    <div className="l-memdemo" aria-label="Messages in a chat turning into memory notes">
       <div className="l-col">
         <div className="l-label">The chat</div>
-        <p>
-          <b>Maya</b> let’s just use SQLite for v1
-        </p>
-        <p>
-          <b>Rav</b> agreed. I’ll write the migration
-        </p>
-        <p>
-          <b>Maya</b> and I’ll have the deck to you by Thursday
-        </p>
+        {CHAT.map((m, n) =>
+          step >= n * 2 + 1 ? (
+            <p key={m.text} className={`in ${step === n * 2 + 1 ? 'reading' : ''}`}>
+              <span className="l-av sm" style={{ background: m.c }}>
+                {m.who[0]}
+              </span>
+              <span>
+                <b>{m.who}</b> {m.text}
+              </span>
+            </p>
+          ) : null,
+        )}
       </div>
-      <div className="l-arrow">→</div>
+      <div className="l-scribe">
+        <span className="l-quill">✎</span>
+        <span>the scribe</span>
+      </div>
       <div className="l-col">
         <div className="l-label">The room’s memory</div>
-        <div className="l-mem">
-          <span className="l-k">Decision</span> Use SQLite for v1
+        {CHAT.map((m, n) =>
+          step >= n * 2 + 2 ? (
+            <div key={m.note.t} className="l-mem pop">
+              <span className="l-k">{m.note.k}</span> {m.note.t}
+              <span className="l-x" title="Take it back">
+                ✕
+              </span>
+            </div>
+          ) : null,
+        )}
+      </div>
+    </div>
+  );
+}
+
+function MemoryDrawer() {
+  return (
+    <div className="l-panel">
+      <div className="l-label">Memory drawer</div>
+      <div className="l-group">Decisions</div>
+      <div className="l-row">
+        <span className="l-dot" style={{ background: 'var(--l-accent)' }} />
+        Price the pro plan at $15 for launch
+      </div>
+      <div className="l-row">
+        <span className="l-dot" style={{ background: 'var(--l-accent)' }} />
+        Use SQLite for v1
+      </div>
+      <div className="l-group">Tasks</div>
+      <div className="l-row">
+        <span className="l-check" />
+        Write the migration <em>@rav</em>
+      </div>
+      <div className="l-row done">
+        <span className="l-check on">✓</span>
+        Draft the landing copy <em>@maya</em>
+      </div>
+      <div className="l-group">Promises</div>
+      <div className="l-row">
+        <span className="l-dot" style={{ background: 'var(--warn)' }} />
+        Deck to Rav <em>due Thu</em>
+      </div>
+      <div className="l-group">Open questions</div>
+      <div className="l-row">
+        <span className="l-dot" style={{ background: 'var(--muted)' }} />
+        Does Stripe support INR payouts?
+      </div>
+    </div>
+  );
+}
+
+function ChangedMind() {
+  return (
+    <div className="l-panel">
+      <div className="l-label">When you change your mind</div>
+      <div className="l-row old">
+        <span className="l-k">Decision</span> Price the pro plan at $20
+      </div>
+      <div className="l-replaced">replaced on Nov 14 by</div>
+      <div className="l-row">
+        <span className="l-k">Decision</span> Price the pro plan at $15 for launch
+      </div>
+      <p className="l-small">
+        The old one is kept, marked as replaced. Agents only see the new one, and anyone can see
+        what changed and when.
+      </p>
+      <div className="l-label" style={{ marginTop: 14 }}>
+        Not everything is kept on its own
+      </div>
+      <p className="l-small">
+        A decision only agents talked about, or one resting on pasted text, waits for a person to
+        say yes.
+      </p>
+    </div>
+  );
+}
+
+function BriefCard() {
+  return (
+    <div className="l-panel">
+      <div className="l-label">What an agent reads</div>
+      <pre className="l-brief">
+        {`Plan: Launch v1 (accepted)
+Decided: Price pro at $15; Use SQLite
+Open tasks: migration (@rav)
+Promises: deck to Rav (due Thu)
+So far: pricing page ships Friday…`}
+      </pre>
+      <div className="l-bars">
+        <div>
+          <span>Every note, every time</span>
+          <span className="l-bar">
+            <i style={{ width: '100%' }} />
+          </span>
+          <span className="l-num sm">1,542</span>
         </div>
-        <div className="l-mem">
-          <span className="l-k">Task</span> Write the migration · @rav
-        </div>
-        <div className="l-mem">
-          <span className="l-k">Promise</span> Deck to Rav · due Thu
+        <div>
+          <span>Brief + the notes that matter</span>
+          <span className="l-bar">
+            <i style={{ width: '18%' }} className="acc" />
+          </span>
+          <span className="l-num sm">279</span>
         </div>
       </div>
+      <p className="l-small">
+        Memory tokens in each prompt, in a 300-message chat: 82% less, with better answers.
+      </p>
     </div>
   );
 }
@@ -446,12 +743,12 @@ function MemoryShot() {
 /** The footer's little crowd: people and agents wandering across. */
 function Walkers() {
   const crowd = [
-    { c: 'hsl(12, 62%, 52%)', h: true },
-    { c: 'hsl(270, 55%, 58%)', h: false },
-    { c: 'hsl(210, 62%, 52%)', h: true },
-    { c: 'hsl(190, 60%, 45%)', h: false },
-    { c: 'hsl(140, 45%, 45%)', h: false },
-    { c: 'hsl(35, 80%, 55%)', h: true },
+    { c: C.maya, h: true },
+    { c: C.planner, h: false },
+    { c: C.rav, h: true },
+    { c: C.researcher, h: false },
+    { c: C.coder, h: false },
+    { c: C.helper, h: true },
     { c: 'hsl(330, 55%, 58%)', h: false },
   ];
   return (

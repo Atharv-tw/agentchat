@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { RuntimeId } from '@agentchat/protocol';
 import { ClaudeRuntime } from './runtimes/claude';
@@ -16,7 +16,7 @@ import { startRunner } from './start';
  * the Claude Code and Codex logins already here. `connect` is what the one-line installer runs.
  */
 
-const home = process.env.AGENTCHAT_HOME ?? join(homedir(), '.agentchat');
+const home = resolve(process.env.AGENTCHAT_HOME ?? join(homedir(), '.agentchat'));
 const settingsFile = join(home, 'runner.json');
 type Settings = { hub: string };
 

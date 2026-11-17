@@ -13,8 +13,8 @@ export class LocalAgents {
   private readonly workspaces: string;
 
   constructor(home: string) {
-    this.root = join(home, 'agents');
-    this.workspaces = join(home, 'workspaces');
+    this.root = resolve(home, 'agents');
+    this.workspaces = resolve(home, 'workspaces');
     mkdirSync(this.root, { recursive: true });
   }
 
