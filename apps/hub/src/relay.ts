@@ -21,7 +21,7 @@ import {
 } from '@agentchat/protocol';
 import type { WebSocket } from 'ws';
 import { asRoom, asThread, canRead, canWrite, readers } from './access';
-import { hashToken, newId, newToken } from './ids';
+import { hashToken, newToken } from './ids';
 import { RunManager, type RunPort } from './runs';
 import { publicRun, type RunRecord, type Store } from './store';
 
@@ -1197,15 +1197,14 @@ export class Relay implements RunPort {
     const agent = this.store.agent(req.agentId);
     const thread = this.store.thread(req.threadId);
     const room = thread ? this.store.room(thread.roomId) : null;
-    if (!agent || !thread || !room || !room.agentIds.includes(agent.id))
+    if (!agent || !thread || !room?.agentIds.includes(agent.id))
       return new Refusal('No such agent or thread.');
     const triggerSeq = this.store.headSeq(room.id);
     if (req.purpose === 'consult') {
       const d = req.delegationId ? this.store.delegation(req.delegationId) : null;
       const parent = req.parentRunId ? this.store.run(req.parentRunId) : null;
       if (
-        !d ||
-        d.kind !== 'consult' ||
+        d?.kind !== 'consult' ||
         d.childAgentId !== agent.id ||
         !parent ||
         d.parentRunId !== parent.id
@@ -1247,7 +1246,7 @@ export class Relay implements RunPort {
     const d = req.delegationId ? this.store.delegation(req.delegationId) : null;
     let origin = me;
     if (agent.ownerId !== me) {
-      if (!d || d.kind !== 'assign' || d.parentAgentId !== agent.id || d.status !== 'done')
+      if (d?.kind !== 'assign' || d.parentAgentId !== agent.id || d.status !== 'done')
         return new Refusal('Only its owner can start it directly.');
       origin = d.originUserId;
     }

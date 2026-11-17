@@ -73,7 +73,7 @@
   padding: 8px 16px;
   border-radius: 999px;
   background: var(--text);
-  color: var(--bg) !important;
+  color: var(--bg);
   font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
@@ -89,10 +89,10 @@
 .l-ghost {
   padding: 13px 18px;
   font-size: 15px;
-  color: var(--muted) !important;
+  color: var(--muted);
 }
 .l-ghost:hover {
-  color: var(--text) !important;
+  color: var(--text);
 }
 
 /* hero */

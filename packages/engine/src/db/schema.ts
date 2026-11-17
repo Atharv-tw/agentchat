@@ -1,11 +1,4 @@
-import type {
-  Card,
-  ContextManifest,
-  Findings,
-  RoomSettings,
-  RuntimeStatus,
-  Usage,
-} from '@agentchat/protocol';
+import type { Card, ContextManifest, Findings, RoomSettings, Usage } from '@agentchat/protocol';
 import {
   index,
   integer,

@@ -22,8 +22,8 @@ import { type Engine, scopeOf } from './engine';
 import { newId } from './ids';
 import { currentRev, memoryOps } from './replica';
 import { Scribe } from './scribe';
-import { tidy } from './tidy';
 import type { RunRecord } from './store';
+import { tidy } from './tidy';
 import { runHubTool } from './tools';
 
 /** What a runner's agent engines (Claude, Codex, the fake) look like to the engine. */
@@ -344,7 +344,7 @@ export class AgentWork {
   /** A job one of this person's browsers asked for. The first runner to claim it does it. */
   private async runJob(jobId: string): Promise<void> {
     const job = this.engine.db.select().from(t.userJobs).where(eq(t.userJobs.id, jobId)).get();
-    if (!job || job.status !== 'waiting') return;
+    if (job?.status !== 'waiting') return;
     try {
       await this.engine.command(() => {
         this.engine.db

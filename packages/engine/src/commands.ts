@@ -372,8 +372,7 @@ export async function handleClient(
     case 'report.draft': {
       const thread = store.thread(msg.threadId);
       if (
-        !thread ||
-        thread.kind !== 'branch' ||
+        thread?.kind !== 'branch' ||
         !(thread.ownerId === me || thread.memberUserIds.includes(me))
       )
         return 'Only the branch’s people can ask for its report.';

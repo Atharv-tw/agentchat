@@ -101,14 +101,14 @@ export class Link {
 
   /** Sends without waiting for an answer (the hello). */
   raw(msg: unknown): boolean {
-    if (!this.ws || this.ws.readyState !== 1) return false;
+    if (this.ws?.readyState !== 1) return false;
     this.ws.send(JSON.stringify(msg));
     return true;
   }
 
   request<T = unknown>(req: DeviceRequest, ms = REQUEST_MS): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      if (!this.ws || this.ws.readyState !== 1 || !this.ready) {
+      if (this.ws?.readyState !== 1 || !this.ready) {
         reject(new LinkError('Not connected to the hub.'));
         return;
       }

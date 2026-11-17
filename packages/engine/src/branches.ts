@@ -152,11 +152,6 @@ export function createBranch(
   return thread;
 }
 
-function canReport(hub: HubApi, userId: string, thread: Thread): boolean {
-  return (
-    thread.kind === 'branch' && (thread.ownerId === userId || thread.memberUserIds.includes(userId))
-  );
-}
 
 /** A draft goes into the subchat's shared memory; its people see it and its owner approves it. */
 function sendDraft(
@@ -207,7 +202,7 @@ function emptyReport(): ReportOutput {
 /** An assigned agent's `report_back` tool: a draft for its owner to approve, never posted directly. */
 export function reportBack(hub: HubApi, run: RunRecord, args: Record<string, unknown>): string {
   const thread = hub.store.thread(run.threadId);
-  if (!thread || thread.kind !== 'branch' || !thread.delegationId)
+  if (thread?.kind !== 'branch' || !thread.delegationId)
     throw new Error('report_back works only in an assignment branch.');
   const list = (k: string) => (Array.isArray(args[k]) ? (args[k] as unknown[]).map(String) : []);
   const report: ReportOutput = {

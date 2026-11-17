@@ -19,7 +19,6 @@ import type {
   Run,
   RunPurpose,
   RunStatus,
-  RuntimeStatus,
   Summary,
   Thread,
   ThreadMeta,

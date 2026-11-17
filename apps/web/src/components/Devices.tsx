@@ -38,6 +38,7 @@ export function ConnectComputer({ onClose }: { onClose: () => void }) {
   const computers = devices.filter((d) => d.kind === 'runner' && !d.revokedAt);
   const fresh = computers.find((d) => d.createdAt >= startedAt - 5_000 && d.sig);
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: clicking outside closes, like the other dialogs
     <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal share" role="dialog" aria-label="Connect your computer">
         <h2>{fresh ? 'Connected' : 'Connect your computer'}</h2>

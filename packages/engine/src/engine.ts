@@ -962,12 +962,7 @@ export class Engine implements HubApi {
     let lastErr: unknown = null;
     for (let attempt = 0; attempt < 4; attempt++) {
       this.deferred = [];
-      let cap: Captured<T>;
-      try {
-        cap = capture(this.db, fn);
-      } finally {
-        this.capturing = false;
-      }
+      const cap: Captured<T> = capture(this.db, fn);
       const deferred = this.deferred;
       this.deferred = [];
       try {
@@ -994,8 +989,6 @@ export class Engine implements HubApi {
     }
     throw lastErr ?? new Error('Someone else changed that at the same time. Try again.');
   }
-
-  private capturing = false;
 
   private streamsOf(cap: Captured<unknown>): Set<string> {
     const out = new Set<string>();

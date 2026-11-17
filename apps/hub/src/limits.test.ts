@@ -38,7 +38,7 @@ describe('delegation limits', () => {
     client.send({ type: 'agent.create', roomId: room.id, spec: s });
     agents[s.name] = (await client.wait(is('agent.upsert', (m) => m.agent.name === s.name))).agent;
   };
-  const ask = async (body: string) => {
+  const _ask = async (body: string) => {
     atharv.send({ type: 'message.send', threadId: main.id, body, clientId: crypto.randomUUID() });
     return atharv.newMessage(
       (m) => m.authorId === agents.planner!.id && m.body.includes(body.split(' ')[2] ?? ''),

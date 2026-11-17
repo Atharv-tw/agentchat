@@ -5,10 +5,10 @@
  */
 import { fileURLToPath } from 'node:url';
 import { buildContext, estimateTokens } from '../packages/core/src/index';
+import { replyContext, roomBrief } from '../packages/engine/src/context';
 import { openLocalDb, recall, Scribe, Store, tidy } from '../packages/engine/src/index';
 import { loadTemplates, nodeDriver } from '../packages/engine/src/node';
 import type { Agent, RoomMeta, ThreadMeta } from '../packages/protocol/src/index';
-import { replyContext, roomBrief } from '../packages/engine/src/context';
 
 const templates = loadTemplates(
   fileURLToPath(new URL('../packages/core/templates', import.meta.url)),
@@ -173,7 +173,7 @@ store.addEntry({
 });
 
 const thread = store.thread(main.id)!;
-const roomFull = store.room(room.id)!;
+const _roomFull = store.room(room.id)!;
 
 /** The old way: every accepted entry, capped at 4k tokens. */
 function before(trigger: string): number {
