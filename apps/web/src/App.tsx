@@ -10,6 +10,7 @@ import { RunInspector } from './components/RunInspector';
 import { Toasts } from './components/Toasts';
 import { connect, disconnect } from './socket';
 import { DeviceGate, PendingDevices } from './components/Devices';
+import { Landing } from './landing/Landing';
 import { personColor, useStore } from './store';
 import { World } from './world/World';
 
@@ -34,7 +35,7 @@ function remember(key: string, value: string | null): void {
 
 type Session =
   | { mode: 'dev'; users: { handle: string; displayName: string }[] }
-  | { mode: 'invite'; user: { handle: string; displayName: string } | null };
+  | { mode: 'invite'; user: { handle: string; displayName: string } | null; github?: boolean };
 
 /**
  * Who is using this page. On a dev hub you pick a seeded user; on a hosted hub you are whoever
@@ -83,6 +84,10 @@ export function App() {
       </div>
     );
   }
+  const params = new URLSearchParams(location.search);
+  // Anyone signed out without an invite link sees the front door (`?landing` shows it in dev).
+  if (params.has('landing') || (!handle && session.mode === 'invite' && !params.get('invite')))
+    return <Landing github={session.mode === 'invite' && Boolean(session.github)} />;
   if (!handle) {
     return session.mode === 'dev' ? (
       <SignIn
