@@ -10,7 +10,10 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY . .
-RUN pnpm install --frozen-lockfile && pnpm --filter @agentchat/web build
+# The web app it serves, and the runner package install.sh hands to people's computers.
+RUN pnpm install --frozen-lockfile \
+  && pnpm --filter @agentchat/web build \
+  && pnpm --filter @agentchat/bridge build
 
 ENV AGENTCHAT_DEV=0 \
     AGENTCHAT_HUB_HOST=0.0.0.0 \
