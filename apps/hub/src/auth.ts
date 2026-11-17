@@ -12,6 +12,8 @@ import type { Store } from './store';
  */
 
 export type AuthOptions = {
+  /** A GitHub OAuth app (AGENTCHAT_GITHUB_ID / _SECRET): anyone can sign up with GitHub. */
+  github?: { clientId: string; clientSecret: string } | null;
   /** AGENTCHAT_OWNER_CODE: lets the first person in become the admin. */
   ownerCode: string | null;
   /** AGENTCHAT_PUBLIC_URL, e.g. https://agentchat.example.com: invite links and bridges use it. */
@@ -81,7 +83,82 @@ export function registerAuth(app: FastifyInstance, store: Store, opts: AuthOptio
     );
   };
 
-  app.get('/api/session', async (req) => ({ mode: 'invite', user: sessionUser(store, req) }));
+  app.get('/api/session', async (req) => ({
+    mode: 'invite',
+    user: sessionUser(store, req),
+    github: Boolean(opts.github),
+  }));
+
+  // -- Sign in with GitHub -----------------------------------------------------------------------
+
+  const STATE = 'agentchat_oauth';
+  app.get('/auth/github', async (req, reply) => {
+    if (!opts.github)
+      return reply.code(404).send({ error: 'GitHub sign-in is not set up on this hub.' });
+    const state = newToken();
+    reply.header(
+      'set-cookie',
+      `${STATE}=${state}; Path=/auth; HttpOnly; SameSite=Lax; Max-Age=600${secure ? '; Secure' : ''}`,
+    );
+    const url = new URL('https://github.com/login/oauth/authorize');
+    url.searchParams.set('client_id', opts.github.clientId);
+    url.searchParams.set('redirect_uri', `${base(req)}/auth/github/callback`);
+    url.searchParams.set('scope', 'read:user');
+    url.searchParams.set('state', state);
+    url.searchParams.set('allow_signup', 'true');
+    return reply.redirect(url.toString());
+  });
+
+  app.get<{ Querystring: { code?: string; state?: string } }>(
+    '/auth/github/callback',
+    async (req, reply) => {
+      if (!opts.github)
+        return reply.code(404).send({ error: 'GitHub sign-in is not set up on this hub.' });
+      if (!allow(req.ip)) return reply.code(429).send({ error: 'Too many tries. Wait a minute.' });
+      const expected = cookieValue(req, STATE);
+      const { code, state } = req.query;
+      if (!code || !state || !expected || !sameSecret(state, expected))
+        return reply.redirect('/?signin=failed');
+      const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
+        method: 'POST',
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify({
+          client_id: opts.github.clientId,
+          client_secret: opts.github.clientSecret,
+          code,
+          redirect_uri: `${base(req)}/auth/github/callback`,
+        }),
+      });
+      const token = ((await tokenRes.json()) as { access_token?: string }).access_token;
+      if (!token) return reply.redirect('/?signin=failed');
+      const ghRes = await fetch('https://api.github.com/user', {
+        headers: {
+          authorization: `Bearer ${token}`,
+          accept: 'application/vnd.github+json',
+          'user-agent': 'agentchat',
+        },
+      });
+      if (!ghRes.ok) return reply.redirect('/?signin=failed');
+      const gh = (await ghRes.json()) as { id: number; login: string; name: string | null };
+      const user = store.transaction(() => {
+        const known = store.userByGithub(String(gh.id));
+        if (known) return known;
+        // Their GitHub name, made into a handle; a number on the end if it's taken.
+        const stem =
+          gh.login
+            .toLowerCase()
+            .replace(/[^a-z0-9_-]/g, '')
+            .slice(0, 20) || 'person';
+        let handle = HANDLE.test(stem) ? stem : `${stem}00`.slice(0, 20);
+        for (let i = 2; store.userByHandle(handle); i++) handle = `${stem.slice(0, 18)}${i}`;
+        // The very first person on a hub with no owner code becomes its admin.
+        const first = store.users().length === 0 && !opts.ownerCode;
+        return store.createUser(handle, (gh.name || gh.login).slice(0, 40), first, String(gh.id));
+      });
+      setSession(reply, user.id);
+      return reply.redirect('/');
+    },
+  );
 
   /** Whether an invite link still works, so the join page can say so before asking for a name. */
   app.get<{ Querystring: { code?: string } }>('/api/invite', async (req, reply) => {

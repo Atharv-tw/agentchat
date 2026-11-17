@@ -42,7 +42,7 @@ describe('joining a hosted hub with invites', () => {
   it('has no dev sign-in', async () => {
     expect((await app.inject('/api/dev/users')).statusCode).toBe(404);
     const session = (await app.inject('/api/session')).json();
-    expect(session).toEqual({ mode: 'invite', user: null });
+    expect(session).toEqual({ mode: 'invite', user: null, github: false });
   });
 
   it('lets the first person in with the owner code, as admin, and only once', async () => {

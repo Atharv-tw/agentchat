@@ -20,6 +20,14 @@ export const config = {
   /** Hosted hubs: the code that makes the first person to join the admin, and the public address. */
   ownerCode: process.env.AGENTCHAT_OWNER_CODE || null,
   publicUrl: process.env.AGENTCHAT_PUBLIC_URL?.replace(/\/$/, '') || null,
+  /** A GitHub OAuth app, so anyone can sign up with GitHub. */
+  github:
+    process.env.AGENTCHAT_GITHUB_ID && process.env.AGENTCHAT_GITHUB_SECRET
+      ? {
+          clientId: process.env.AGENTCHAT_GITHUB_ID,
+          clientSecret: process.env.AGENTCHAT_GITHUB_SECRET,
+        }
+      : null,
   /** The built web app, served by the hub when it is hosted. */
   webDir: resolve(repoRoot, 'apps/web/dist'),
   /** The runner package install.sh downloads. */

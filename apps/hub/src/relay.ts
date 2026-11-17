@@ -40,6 +40,9 @@ type Conn = {
 export type Auth = { userId: string | null; dev: boolean };
 
 const LEASE_MS = 2 * 60_000;
+/** Per-person limits that keep one account from filling the server. */
+const MAX_ROOMS_PER_PERSON = 50;
+const EVENTS_PER_MINUTE = 600;
 const RETAIN_MS = 30 * 24 * 60 * 60_000;
 const PAIR_TTL_MS = 15 * 60_000;
 const HEARTBEAT_MS = 60_000;
@@ -355,6 +358,8 @@ export class Relay implements RunPort {
         };
       }
       case 'room.create': {
+        if (this.store.roomsFor(me).filter((r) => r.ownerId === me).length >= MAX_ROOMS_PER_PERSON)
+          return new Refusal(`You can own up to ${MAX_ROOMS_PER_PERSON} chats.`);
         if (this.store.room(req.id) || this.store.thread(req.mainThread.id))
           return new Refusal('id taken');
         const room = this.store.createRoom({
@@ -741,6 +746,20 @@ export class Relay implements RunPort {
   // Events
   // ---------------------------------------------------------------------------------------------
 
+  private readonly sent = new Map<string, { n: number; until: number }>();
+
+  /** At most EVENTS_PER_MINUTE events a minute per person. */
+  private rate(userId: string, n: number): boolean {
+    const now = Date.now();
+    const cur = this.sent.get(userId);
+    if (!cur || cur.until < now) {
+      this.sent.set(userId, { n, until: now + 60_000 });
+      return true;
+    }
+    cur.n += n;
+    return cur.n <= EVENTS_PER_MINUTE;
+  }
+
   private canStream(conn: Conn, stream: string): boolean {
     if (stream.startsWith('user:')) return stream === userStream(conn.userId!);
     return this.store.room(stream)?.members.some((m) => m.userId === conn.userId) ?? false;
@@ -790,6 +809,8 @@ export class Relay implements RunPort {
 
   private submit(conn: Conn, req: Extract<DeviceRequest, { type: 'submit' }>): unknown {
     const me = conn.userId!;
+    if (!this.rate(me, req.events.length))
+      return new Refusal('You’re sending too fast. Wait a moment.');
     const stream = req.stream;
     const isUser = stream.startsWith('user:');
     if (isUser && stream !== userStream(me)) return new Refusal('not your stream');
