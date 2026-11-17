@@ -9,6 +9,7 @@ import { Rail } from './components/Rail';
 import { RunInspector } from './components/RunInspector';
 import { Toasts } from './components/Toasts';
 import { connect, disconnect } from './socket';
+import { DeviceGate, PendingDevices } from './components/Devices';
 import { personColor, useStore } from './store';
 import { World } from './world/World';
 
@@ -237,6 +238,12 @@ function Join() {
 }
 
 function Shell({ onSignOut, hosted }: { onSignOut: () => void; hosted: boolean }) {
+  const gate = useStore((s) => s.device.state);
+  if (gate === 'pending' || gate === 'busy') return <DeviceGate />;
+  return <Stage onSignOut={onSignOut} hosted={hosted} />;
+}
+
+function Stage({ onSignOut, hosted }: { onSignOut: () => void; hosted: boolean }) {
   const me = useStore((s) => s.me);
   const creating = useStore((s) => s.creatingAgent);
   const editing = useStore((s) => (s.editingAgentId ? s.agents[s.editingAgentId] : undefined));
@@ -254,6 +261,7 @@ function Shell({ onSignOut, hosted }: { onSignOut: () => void; hosted: boolean }
       }
     >
       {me && <World />}
+      <PendingDevices />
       <Rail onSignOut={onSignOut} hosted={hosted} />
       <ChatPanel />
       <AgentCard />

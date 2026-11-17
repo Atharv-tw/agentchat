@@ -6,6 +6,7 @@ import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { type AuthOptions, registerAuth, sameOrigin, sessionUser } from './auth';
 import { openDb } from './db';
+import { registerInstall } from './install';
 import { Relay } from './relay';
 import { Store } from './store';
 
@@ -21,6 +22,8 @@ export type ServerOptions = {
   auth?: AuthOptions;
   /** The built web app to serve (apps/web/dist), for a hosted hub. */
   webDir?: string | null;
+  /** The runner package (apps/bridge/dist/agentchat-runner.tgz) that install.sh downloads. */
+  runnerTgz?: string | null;
 };
 
 export async function createServer(
@@ -37,6 +40,8 @@ export async function createServer(
 
   app.get('/api/health', async () => ({ ok: true }));
   const auth: AuthOptions = opts.auth ?? { ownerCode: null, publicUrl: null };
+  if (opts.runnerTgz)
+    registerInstall(app, { runnerTgz: opts.runnerTgz, publicUrl: auth.publicUrl });
 
   if (opts.dev) {
     app.get('/api/session', async () => ({

@@ -22,6 +22,8 @@ export const config = {
   publicUrl: process.env.AGENTCHAT_PUBLIC_URL?.replace(/\/$/, '') || null,
   /** The built web app, served by the hub when it is hosted. */
   webDir: resolve(repoRoot, 'apps/web/dist'),
+  /** The runner package install.sh downloads. */
+  runnerTgz: resolve(repoRoot, 'apps/bridge/dist/agentchat-runner.tgz'),
   dataDir: resolve(process.env.AGENTCHAT_HUB_DATA ?? resolve(repoRoot, '.agentchat-dev/hub')),
   /** Dev mode: sign in by picking a seeded user; devices are trusted without linking. */
   dev: process.env.AGENTCHAT_DEV !== '0',

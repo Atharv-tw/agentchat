@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { contextWindow } from '@agentchat/core';
+import { askCli } from './claude';
 import type { RunStart, RuntimeStatus, Usage } from '@agentchat/protocol';
 import { Codex, type SandboxMode, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { ToolGateway } from '../gateway';
@@ -14,7 +15,13 @@ import {
   StoppedError,
 } from './types';
 
-const MCP_ENTRY = fileURLToPath(new URL('../../mcp-stdio.mjs', import.meta.url));
+// Beside the bundled `agentchat` command when installed; two folders up when run from source.
+const MCP_ENTRY = [
+  new URL('./mcp-stdio.mjs', import.meta.url),
+  new URL('../../mcp-stdio.mjs', import.meta.url),
+]
+  .map((u) => fileURLToPath(u))
+  .find((p) => existsSync(p))!;
 
 /**
  * Codex agents, run with the Codex login on this machine (`~/.codex/auth.json`). Codex has no
@@ -29,9 +36,12 @@ export class CodexRuntime implements Runtime {
   async check(): Promise<RuntimeStatus> {
     if (process.env.CODEX_API_KEY || process.env.OPENAI_API_KEY)
       return { id: this.id, ok: true, detail: 'API key' };
-    return existsSync(join(homedir(), '.codex', 'auth.json'))
+    const loggedIn =
+      existsSync(join(homedir(), '.codex', 'auth.json')) ||
+      (await askCli('codex', ['login', 'status'])) !== null;
+    return loggedIn
       ? { id: this.id, ok: true, detail: 'Codex login' }
-      : { id: this.id, ok: false, detail: 'Run `codex` and sign in first' };
+      : { id: this.id, ok: false, detail: 'Run `codex login` first' };
   }
 
   async run(

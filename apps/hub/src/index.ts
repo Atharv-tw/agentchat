@@ -9,6 +9,7 @@ const { app } = await createServer({
   devUsers: config.devUsers,
   auth: { ownerCode: config.ownerCode, publicUrl: config.publicUrl },
   webDir: config.dev ? null : config.webDir,
+  runnerTgz: config.runnerTgz,
 });
 if (!config.dev && !config.ownerCode)
   console.warn('[hub] hosted mode: set AGENTCHAT_OWNER_CODE so the first person can join.');

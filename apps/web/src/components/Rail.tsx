@@ -2,6 +2,7 @@ import type { Agent, Room, Thread } from '@agentchat/protocol';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { joinRoom, openThread, send } from '../socket';
 import { type MenuItem, personColor, type Theme, useStore } from '../store';
+import { ConnectComputer } from './Devices';
 import { Icon, type IconName } from './icons';
 import { useContextMenu } from './Menu';
 
@@ -517,6 +518,7 @@ function Me({ onSignOut, hosted }: { onSignOut: () => void; hosted: boolean }) {
   const me = useStore((s) => s.me);
   const toast = useStore((s) => s.toast);
   const [share, setShare] = useState<Share | null>(null);
+  const [connecting, setConnecting] = useState(false);
   const bridge = useStore((s) => s.bridge);
   const connected = useStore((s) => s.connected);
   const menu = useContextMenu();
@@ -540,26 +542,20 @@ function Me({ onSignOut, hosted }: { onSignOut: () => void; hosted: boolean }) {
         }),
       )
       .catch((e: Error) => toast(e.message));
-  const connectLaptop = () =>
-    post('/api/bridges')
-      .then((b: { token: string; hub: string }) =>
-        setShare({
-          title: 'Connect your laptop',
-          text: `git clone https://github.com/Atharv-tw/agentchat && cd agentchat && pnpm install && AGENTCHAT_HUB=${b.hub} AGENTCHAT_TOKEN=${b.token} pnpm --filter @agentchat/bridge start`,
-          note: 'Run this on the laptop where you’re logged in to Claude Code or Codex. Your agents run there, on your own plan; nothing else leaves it. Keep the command private: it lets that laptop act as you. Next time, just run the last part again.',
-        }),
-      )
-      .catch((e: Error) => toast(e.message));
   const items = hosted
     ? [
         ...(me.isAdmin ? [{ label: 'Invite someone', run: invite }] : []),
-        { label: 'Connect your laptop', run: connectLaptop },
+        { label: 'Connect your computer', run: () => setConnecting(true) },
         { label: 'Sign out', run: onSignOut },
       ]
-    : [{ label: 'Switch user', run: onSignOut }];
+    : [
+        { label: 'Your computers', run: () => setConnecting(true) },
+        { label: 'Switch user', run: onSignOut },
+      ];
   return (
     <>
       {share && <ShareBox share={share} onClose={() => setShare(null)} />}
+      {connecting && <ConnectComputer onClose={() => setConnecting(false)} />}
       <button
         type="button"
         className="rail-row me"

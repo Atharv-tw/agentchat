@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -36,12 +37,14 @@ function alwaysDenied(): string[] {
     join(homedir(), '.claude'),
     join(homedir(), '.codex'),
     join(home, 'agents'),
+    // This computer's copy of your chats and its device keys.
+    join(home, 'hubs'),
   ];
   const rules: string[] = [];
   for (const verb of ['Read', 'Edit', 'Write']) {
     for (const p of patterns) rules.push(`${verb}(${p})`);
     for (const d of dirs) rules.push(`${verb}(/${d}/**)`);
-    rules.push(`${verb}(/${join(home, 'config.json')})`);
+    rules.push(`${verb}(/${join(home, 'runner.json')})`);
   }
   return rules;
 }
@@ -144,6 +147,13 @@ function permissions(
   };
 }
 
+/** Runs a CLI's status command; its output, or null if it isn't installed or fails. */
+export function askCli(cmd: string, args: string[]): Promise<string | null> {
+  return new Promise((resolve) => {
+    execFile(cmd, args, { timeout: 5_000 }, (err, stdout) => resolve(err ? null : stdout));
+  });
+}
+
 export class ClaudeRuntime implements Runtime {
   id = 'claude' as const;
 
@@ -157,7 +167,16 @@ export class ClaudeRuntime implements Runtime {
             detail: 'AGENTCHAT_CLAUDE_AUTH=apikey but no ANTHROPIC_API_KEY',
           };
     }
-    const loggedIn = existsSync(join(homedir(), '.claude', '.credentials.json'));
+    // The login lives in a file on Linux and in the Keychain on a Mac: ask Claude Code itself.
+    const loggedIn =
+      existsSync(join(homedir(), '.claude', '.credentials.json')) ||
+      (await askCli('claude', ['auth', 'status', '--json']).then((out) => {
+        try {
+          return Boolean((JSON.parse(out ?? '{}') as { loggedIn?: boolean }).loggedIn);
+        } catch {
+          return false;
+        }
+      }));
     return loggedIn
       ? { id: this.id, ok: true, detail: 'Claude plan login' }
       : { id: this.id, ok: false, detail: 'Run `claude` and log in first' };

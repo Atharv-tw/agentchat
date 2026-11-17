@@ -12,6 +12,8 @@ export default defineConfig({
     host: '127.0.0.1',
     proxy: {
       '/api': hub,
+      '/install.sh': hub,
+      '/download': hub,
       '/ws': { target: hub.replace(/^http/, 'ws'), ws: true },
     },
   },

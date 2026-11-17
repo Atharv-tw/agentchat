@@ -337,6 +337,15 @@ export class Engine implements HubApi {
         return;
       case 'device.pending':
         this.pending.set(msg.device.deviceId, msg.device);
+        // A computer linking with a code this device just showed: approve it straight away.
+        if (
+          msg.device.kind === 'runner' &&
+          this.pairUntil > Date.now() &&
+          msg.device.userId === this.me?.id
+        ) {
+          await this.approveDevice(msg.device);
+          return;
+        }
         this.onDevicePending?.(msg.device);
         this.emit({ type: 'device.pending', device: msg.device } as never);
         return;
@@ -419,6 +428,8 @@ export class Engine implements HubApi {
   }
 
   private readonly pending = new Map<string, DeviceInfo>();
+  /** Until when a pair code this device made is valid (runners using it are approved). */
+  pairUntil = 0;
 
   pendingDevice(id: string): DeviceInfo | null {
     return this.pending.get(id) ?? null;
