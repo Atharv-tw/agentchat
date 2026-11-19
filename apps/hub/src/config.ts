@@ -20,16 +20,22 @@ export const config = {
   /** Hosted hubs: the code that makes the first person to join the admin, and the public address. */
   ownerCode: process.env.AGENTCHAT_OWNER_CODE || null,
   publicUrl: process.env.AGENTCHAT_PUBLIC_URL?.replace(/\/$/, '') || null,
+  /** A GitHub OAuth app, so anyone can sign up with GitHub. */
+  github:
+    process.env.AGENTCHAT_GITHUB_ID && process.env.AGENTCHAT_GITHUB_SECRET
+      ? {
+          clientId: process.env.AGENTCHAT_GITHUB_ID,
+          clientSecret: process.env.AGENTCHAT_GITHUB_SECRET,
+        }
+      : null,
   /** The built web app, served by the hub when it is hosted. */
   webDir: resolve(repoRoot, 'apps/web/dist'),
+  /** The runner package install.sh downloads. */
+  runnerTgz: resolve(repoRoot, 'apps/bridge/dist/agentchat-runner.tgz'),
   dataDir: resolve(process.env.AGENTCHAT_HUB_DATA ?? resolve(repoRoot, '.agentchat-dev/hub')),
-  /** Dev mode: sign in by picking a seeded user, and pair local bridges without a code. */
+  /** Dev mode: sign in by picking a seeded user; devices are trusted without linking. */
   dev: process.env.AGENTCHAT_DEV !== '0',
   devUsers: devUsers(process.env.AGENTCHAT_DEV_USERS ?? 'atharv:Atharv,friend:Friend'),
-  /** AGENTCHAT_SEED_ROOM=1 starts the dev users in a shared "HQ" chat (the smoke test uses it). */
-  seedRoom: process.env.AGENTCHAT_SEED_ROOM === '1',
-  /** `claude`, `fake`, or unset to pick Claude when the room owner's bridge has it. */
-  scribeRuntime: (process.env.AGENTCHAT_SCRIBE_RUNTIME as 'claude' | 'fake' | undefined) ?? null,
   templatesDir: resolve(repoRoot, 'packages/core/templates'),
   migrationsDir: fileURLToPath(new URL('../drizzle', import.meta.url)),
 };

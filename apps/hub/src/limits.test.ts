@@ -1,7 +1,7 @@
+import { CONSULT_DEADLINE_MS } from '@agentchat/engine';
 import type { Agent, AgentSpec, HubToClient, Room, Thread } from '@agentchat/protocol';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CONSULT_DEADLINE_MS } from './delegation';
-import { startBridge, startHub, TestClient } from './testkit';
+import { shareRoom, startBridge, startHub, TestClient } from './testkit';
 
 type Of<T extends HubToClient['type']> = Extract<HubToClient, { type: T }>;
 const is =
@@ -38,7 +38,7 @@ describe('delegation limits', () => {
     client.send({ type: 'agent.create', roomId: room.id, spec: s });
     agents[s.name] = (await client.wait(is('agent.upsert', (m) => m.agent.name === s.name))).agent;
   };
-  const ask = async (body: string) => {
+  const _ask = async (body: string) => {
     atharv.send({ type: 'message.send', threadId: main.id, body, clientId: crypto.randomUUID() });
     return atharv.newMessage(
       (m) => m.authorId === agents.planner!.id && m.body.includes(body.split(' ')[2] ?? ''),
@@ -50,13 +50,10 @@ describe('delegation limits', () => {
     hub = await startHub();
     atharv = await new TestClient().open(hub.base, 'atharv');
     friend = await new TestClient().open(hub.base, 'friend');
-    room = (await atharv.wait(is('welcome'))).rooms[0]!;
-    atharv.send({ type: 'room.join', roomId: room.id });
-    friend.send({ type: 'room.join', roomId: room.id });
-    main = (await atharv.wait(is('snapshot'))).threads.find((t) => t.kind === 'main')!;
-    await friend.wait(is('snapshot'));
     atharvBridge = await startBridge(hub.base, 'atharv');
     friendBridge = await startBridge(hub.base, 'friend');
+    room = await shareRoom(atharv, [friend]);
+    main = (await atharv.wait(is('snapshot'))).threads.find((t) => t.kind === 'main')!;
     await create(atharv, spec('planner', 'planner', { acceptsAgentCalls: false }));
     await create(atharv, spec('architect', 'architect'));
     await create(atharv, spec('evaluator', 'evaluator'));
@@ -72,7 +69,7 @@ describe('delegation limits', () => {
   });
 
   it('stops at the per-request delegation limit', async () => {
-    hub.hub.store.updateRoomSettings(room.id, { maxChildrenPerTree: 1 });
+    hub.store.updateRoomSettings(room.id, { maxChildrenPerTree: 1 });
     atharv.send({
       type: 'message.send',
       threadId: main.id,
@@ -85,11 +82,11 @@ describe('delegation limits', () => {
     );
     expect(reply.body).toContain('already used its 1 delegations');
     expect(reply.body).toContain('"status": "done"');
-    hub.hub.store.updateRoomSettings(room.id, { maxChildrenPerTree: 8 });
+    hub.store.updateRoomSettings(room.id, { maxChildrenPerTree: 8 });
   });
 
   it('refuses when the token budget is spent', async () => {
-    hub.hub.store.updateRoomSettings(room.id, { treeTokenBudget: 0 });
+    hub.store.updateRoomSettings(room.id, { treeTokenBudget: 0 });
     atharv.send({
       type: 'message.send',
       threadId: main.id,
@@ -101,7 +98,7 @@ describe('delegation limits', () => {
       20_000,
     );
     expect(reply.body).toContain('token budget');
-    hub.hub.store.updateRoomSettings(room.id, { treeTokenBudget: 400_000 });
+    hub.store.updateRoomSettings(room.id, { treeTokenBudget: 400_000 });
   });
 
   it('answers at once when the consulted agent is asleep', async () => {
@@ -138,8 +135,8 @@ describe('delegation limits', () => {
         (m) => m.delegation.title.includes('deadline') && m.delegation.status === 'running',
       ),
     );
-    // Only the deadline sweep: a full tick this far ahead would also time out the bridges.
-    hub.hub.delegations.sweep(Date.now() + CONSULT_DEADLINE_MS + 1_000);
+    // Only the deadline sweep: a full tick this far ahead would also time out the runners.
+    hub.relay.sweepDelegations(Date.now() + CONSULT_DEADLINE_MS + 61_000);
     const reply = await atharv.newMessage(
       (m) => m.authorId === agents.planner!.id && m.body.includes('deadline'),
       20_000,

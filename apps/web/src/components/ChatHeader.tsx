@@ -167,6 +167,8 @@ export function Suggestion({ entry }: { entry: LedgerEntry }) {
     question: 'Question',
     risk: 'Risk',
     revision: 'Change to the plan',
+    promise: 'Promise',
+    conflict: 'To settle',
   };
   return (
     <div className="suggestion">

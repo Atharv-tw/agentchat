@@ -1,0 +1,26 @@
+{
+  "name": "@agentchat/engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./node": "./src/node.ts"
+  },
+  "scripts": {
+    "db:generate": "drizzle-kit generate && tsx scripts/embed-migrations.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@agentchat/core": "workspace:*",
+    "@agentchat/crypto": "workspace:*",
+    "@agentchat/protocol": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "nanoid": "6.0.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@sqlite.org/sqlite-wasm": "3.53.4-build2",
+    "drizzle-kit": "0.31.11"
+  }
+}

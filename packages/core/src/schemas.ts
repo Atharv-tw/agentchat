@@ -9,22 +9,31 @@ export const ScribeOutput = z.object({
   summary: z.string(),
   proposals: z.array(
     z.object({
-      type: z.enum(['decision', 'task', 'fact', 'question', 'risk', 'revision']),
+      type: z.enum(['decision', 'task', 'fact', 'question', 'risk', 'revision', 'promise']),
       title: z.string().min(1),
       body: z.string().default(''),
       assignee: z.string().nullable().optional(),
       planSection: z.string().nullable().optional(),
       sourceSeqs: z.array(z.number().int()).default([]),
+      /** Names, files, ids and #docs it is about, so recall can find it. */
+      keys: z.array(z.string()).nullable().optional(),
+      /** For a promise: when it is due, as YYYY-MM-DD. */
+      due: z.string().nullable().optional(),
     }),
   ),
   resolved: z.array(z.object({ entryId: z.string(), resolution: z.string() })).default([]),
+  /** Existing entries a new proposal replaces (a changed decision), by the new one's title. */
+  superseded: z
+    .array(z.object({ entryId: z.string(), byTitle: z.string() }))
+    .nullable()
+    .optional(),
 });
 export type ScribeOutput = z.infer<typeof ScribeOutput>;
 
 export const SCRIBE_JSON_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['summary', 'proposals', 'resolved'],
+  required: ['summary', 'proposals', 'resolved', 'superseded'],
   properties: {
     summary: { type: 'string', description: 'The updated rolling summary, at most 250 words.' },
     proposals: {
@@ -33,14 +42,23 @@ export const SCRIBE_JSON_SCHEMA = {
         type: 'object',
         additionalProperties: false,
         // Strict structured outputs (Codex) need every property listed; optional ones allow null.
-        required: ['type', 'title', 'body', 'assignee', 'planSection', 'sourceSeqs'],
+        required: ['type', 'title', 'body', 'assignee', 'planSection', 'sourceSeqs', 'keys', 'due'],
         properties: {
-          type: { enum: ['decision', 'task', 'fact', 'question', 'risk', 'revision'] },
+          type: { enum: ['decision', 'task', 'fact', 'question', 'risk', 'revision', 'promise'] },
           title: { type: 'string' },
           body: { type: 'string' },
-          assignee: { type: ['string', 'null'], description: 'Handle of the person, for tasks' },
+          assignee: {
+            type: ['string', 'null'],
+            description: 'Handle of the person, for tasks and promises',
+          },
           planSection: { type: ['string', 'null'], description: 'Plan heading, for revisions' },
           sourceSeqs: { type: 'array', items: { type: 'integer' } },
+          keys: {
+            type: ['array', 'null'],
+            items: { type: 'string' },
+            description: 'Names, @handles, #docs, file paths and ids it is about',
+          },
+          due: { type: ['string', 'null'], description: 'For a promise: YYYY-MM-DD' },
         },
       },
     },
@@ -51,6 +69,15 @@ export const SCRIBE_JSON_SCHEMA = {
         additionalProperties: false,
         required: ['entryId', 'resolution'],
         properties: { entryId: { type: 'string' }, resolution: { type: 'string' } },
+      },
+    },
+    superseded: {
+      type: ['array', 'null'],
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['entryId', 'byTitle'],
+        properties: { entryId: { type: 'string' }, byTitle: { type: 'string' } },
       },
     },
   },

@@ -46,8 +46,10 @@ export class Runner {
     try {
       const runtime = this.runtimes.get(req.agent.runtime);
       if (!runtime) throw new Error(`This bridge cannot run ${req.agent.runtime} agents yet.`);
-      const memory = new AgentMemory(this.agents.memoryDir(req.agent.id));
-      const index = memory.index();
+      // The scribe and report drafts are not agents: no private notes, no folder of their own.
+      const helper = req.purpose === 'scribe' || req.purpose === 'report';
+      const memory = helper ? null : new AgentMemory(this.agents.memoryDir(req.agent.id));
+      const index = memory?.index() ?? '';
       const systemPrompt = index
         ? `${req.systemPrompt}\n\nYour private notes (MEMORY.md, only you and your owner see them):\n${index}`
         : req.systemPrompt;
@@ -60,9 +62,9 @@ export class Runner {
         session: (sessionId, authSource) => event({ type: 'session', sessionId, authSource }),
       };
       const ctx: RunContext = {
-        cwd: this.agents.workspace(req.agent.id),
+        cwd: helper ? this.agents.scratch() : this.agents.workspace(req.agent.id),
         tools: buildTools(req.tools, {
-          memory,
+          memory: memory as AgentMemory,
           callHub: (name, args) => this.callHub(runId, name, args),
         }),
         requestApproval: (tool, summary) => this.requestApproval(runId, tool, summary, signal),

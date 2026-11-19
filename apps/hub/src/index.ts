@@ -7,12 +7,11 @@ const { app } = await createServer({
   templatesDir: config.templatesDir,
   dev: config.dev,
   devUsers: config.devUsers,
-  seedRoom: config.seedRoom,
-  scribeRuntime: config.scribeRuntime,
-  auth: { ownerCode: config.ownerCode, publicUrl: config.publicUrl },
+  auth: { ownerCode: config.ownerCode, publicUrl: config.publicUrl, github: config.github },
   webDir: config.dev ? null : config.webDir,
+  runnerTgz: config.runnerTgz,
 });
-if (!config.dev && !config.ownerCode)
+if (!config.dev && !config.ownerCode && !config.github)
   console.warn('[hub] hosted mode: set AGENTCHAT_OWNER_CODE so the first person can join.');
 
 await app.listen({ host: config.host, port: config.port });

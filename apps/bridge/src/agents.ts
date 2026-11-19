@@ -13,8 +13,8 @@ export class LocalAgents {
   private readonly workspaces: string;
 
   constructor(home: string) {
-    this.root = join(home, 'agents');
-    this.workspaces = join(home, 'workspaces');
+    this.root = resolve(home, 'agents');
+    this.workspaces = resolve(home, 'workspaces');
     mkdirSync(this.root, { recursive: true });
   }
 
@@ -55,6 +55,13 @@ export class LocalAgents {
   }
 
   /** Where the agent's runs work: its chosen folder, or a private folder of its own. */
+  /** An empty folder for the scribe and report drafts, which only read what they are given. */
+  scratch(): string {
+    const dir = join(this.workspaces, '_scratch');
+    mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
   workspace(agentId: string): string {
     const path = this.read(agentId)?.workspacePath;
     if (path) {

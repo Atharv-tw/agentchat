@@ -11,9 +11,12 @@
   },
   "dependencies": {
     "@agentchat/core": "workspace:*",
+    "@agentchat/crypto": "workspace:*",
+    "@agentchat/engine": "workspace:*",
     "@agentchat/protocol": "workspace:*",
     "@react-three/drei": "10.7.9",
     "@react-three/fiber": "9.8.2",
+    "@sqlite.org/sqlite-wasm": "3.53.4-build2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",

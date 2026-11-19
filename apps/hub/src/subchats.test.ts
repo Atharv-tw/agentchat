@@ -1,6 +1,6 @@
 import type { Agent, AgentSpec, HubToClient, Room, Thread } from '@agentchat/protocol';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { startBridge, startHub, TestClient } from './testkit';
+import { shareRoom, startBridge, startHub, TestClient } from './testkit';
 
 type Of<T extends HubToClient['type']> = Extract<HubToClient, { type: T }>;
 const is =
@@ -34,10 +34,9 @@ describe('subchats, docs and tasks', () => {
   beforeAll(async () => {
     hub = await startHub();
     atharv = await new TestClient().open(hub.base, 'atharv');
-    room = (await atharv.wait(is('welcome'))).rooms[0]!;
-    atharv.send({ type: 'room.join', roomId: room.id });
-    main = (await atharv.wait(is('snapshot'))).threads.find((t) => t.kind === 'main')!;
     bridge = await startBridge(hub.base, 'atharv');
+    room = await shareRoom(atharv, []);
+    main = (await atharv.wait(is('snapshot'))).threads.find((t) => t.kind === 'main')!;
     for (const [n, t] of [
       ['planner', 'planner'],
       ['helper', 'helper'],
@@ -79,12 +78,29 @@ describe('subchats, docs and tasks', () => {
       (m) => m.authorId === agents.helper!.id && m.body.includes('what do you think'),
       15_000,
     );
-    const run = hub.hub.store
-      .runsWithStatus(['done'])
+    // The newest run of the helper: the one that just answered (it may not be marked done yet).
+    const run = hub.store
+      .runsWithStatus(['running', 'done'])
       .filter((r) => r.agentId === agents.helper!.id)
+      .sort((a, b) => a.createdAt - b.createdAt)
       .at(-1)!;
-    const ctx = hub.hub.store.runContext(run.id)!;
-    expect(ctx.manifest!.sections.find((s) => s.name === 'docs')?.included).toBe(1);
+    // What a run was given is kept on its owner's own devices, not the hub.
+    atharv.send({ type: 'run.context', runId: run.id });
+    const ctx = await atharv
+      .wait(
+        is('run.context', (m) => m.runId === run.id && m.prompt !== null),
+        10_000,
+      )
+      .catch(async () => {
+        await atharv.engine.waitFor(() => false, 1500);
+        atharv.send({ type: 'run.context', runId: run.id });
+        return atharv.wait(
+          is('run.context', (m) => m.runId === run.id && m.prompt !== null),
+          10_000,
+        );
+      });
+    const manifest = ctx.manifest as { sections: { name: string; included: number }[] };
+    expect(manifest.sections.find((s) => s.name === 'docs')?.included).toBe(1);
     expect(ctx.prompt).toContain('A fake doc.');
   });
 
@@ -100,7 +116,7 @@ describe('subchats, docs and tasks', () => {
     });
     const opened = (await atharv.wait(is('dm.opened', (m) => m.thread.title === 'Hero'))).thread;
     expect(opened.kind).toBe('branch');
-    const brief = hub.hub.store.version(opened.briefDocId!)!.body;
+    const brief = atharv.engine.store.version(opened.briefDocId!)!.body;
     expect(brief).toContain('## What this subchat is for\nOnly the hero section');
     expect(brief).toContain('- Use SQLite');
     expect(brief).toContain('- Write the copy');
@@ -121,7 +137,7 @@ describe('subchats, docs and tasks', () => {
     });
     const full = (await atharv.wait(is('dm.opened', (m) => m.thread.title === 'Everything')))
       .thread;
-    const fullBrief = hub.hub.store.version(full.briefDocId!)!.body;
+    const fullBrief = atharv.engine.store.version(full.briefDocId!)!.body;
     expect(fullBrief).toContain('## Recent conversation');
     expect(fullBrief).toContain('## Doc: Landing page copy');
 

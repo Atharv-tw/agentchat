@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react';
 import { AgentCard } from './components/AgentCard';
 import { ChatPanel } from './components/ChatPanel';
 import { CreateAgent } from './components/CreateAgent';
+import { ConnectComputer, DeviceGate, PendingDevices } from './components/Devices';
 import { DocViewer, ReportDraft } from './components/DocViewer';
 import { ContextMenu } from './components/Menu';
 import { NewSubchat } from './components/NewSubchat';
 import { Rail } from './components/Rail';
 import { RunInspector } from './components/RunInspector';
 import { Toasts } from './components/Toasts';
+import { Landing } from './landing/Landing';
 import { connect, disconnect } from './socket';
 import { personColor, useStore } from './store';
 import { World } from './world/World';
@@ -33,7 +35,7 @@ function remember(key: string, value: string | null): void {
 
 type Session =
   | { mode: 'dev'; users: { handle: string; displayName: string }[] }
-  | { mode: 'invite'; user: { handle: string; displayName: string } | null };
+  | { mode: 'invite'; user: { handle: string; displayName: string } | null; github?: boolean };
 
 /**
  * Who is using this page. On a dev hub you pick a seeded user; on a hosted hub you are whoever
@@ -60,10 +62,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!handle) return;
-    connect(handle);
+    if (!handle || !session) return;
+    connect(handle, session.mode === 'invite');
     return () => disconnect();
-  }, [handle]);
+  }, [handle, session]);
 
   if (error || !session) {
     return (
@@ -82,6 +84,10 @@ export function App() {
       </div>
     );
   }
+  const params = new URLSearchParams(location.search);
+  // Anyone signed out without an invite link sees the front door (`?landing` shows it in dev).
+  if (params.has('landing') || (!handle && session.mode === 'invite' && !params.get('invite')))
+    return <Landing github={session.mode === 'invite' && Boolean(session.github)} />;
   if (!handle) {
     return session.mode === 'dev' ? (
       <SignIn
@@ -236,7 +242,27 @@ function Join() {
   );
 }
 
+/** "Connect your computer", wherever it was opened from (the menu, a new chat, a message). */
+function ConnectDialog() {
+  const connect = useStore((s) => s.connect);
+  const close = useStore((s) => s.closeConnect);
+  if (!connect) return null;
+  return (
+    <ConnectComputer
+      why={connect.why}
+      onClose={() => close(false)}
+      onCarryOn={connect.why === 'menu' ? undefined : () => close(true)}
+    />
+  );
+}
+
 function Shell({ onSignOut, hosted }: { onSignOut: () => void; hosted: boolean }) {
+  const gate = useStore((s) => s.device.state);
+  if (gate === 'pending' || gate === 'busy') return <DeviceGate />;
+  return <Stage onSignOut={onSignOut} hosted={hosted} />;
+}
+
+function Stage({ onSignOut, hosted }: { onSignOut: () => void; hosted: boolean }) {
   const me = useStore((s) => s.me);
   const creating = useStore((s) => s.creatingAgent);
   const editing = useStore((s) => (s.editingAgentId ? s.agents[s.editingAgentId] : undefined));
@@ -254,6 +280,8 @@ function Shell({ onSignOut, hosted }: { onSignOut: () => void; hosted: boolean }
       }
     >
       {me && <World />}
+      <PendingDevices />
+      <ConnectDialog />
       <Rail onSignOut={onSignOut} hosted={hosted} />
       <ChatPanel />
       <AgentCard />

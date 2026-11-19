@@ -5,7 +5,7 @@ import type { Room } from '@agentchat/protocol';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { config } from './config';
 import { createServer } from './server';
-import { startBridge, TestClient } from './testkit';
+import { shareRoom, startBridge, TestClient } from './testkit';
 
 describe('hub + bridge with the fake runtime', () => {
   let base = '';
@@ -28,7 +28,6 @@ describe('hub + bridge with the fake runtime', () => {
         { handle: 'atharv', displayName: 'Atharv' },
         { handle: 'friend', displayName: 'Friend' },
       ],
-      seedRoom: true,
     });
     await app.listen({ host: '127.0.0.1', port: 0 });
     const address = app.server.address();
@@ -38,16 +37,11 @@ describe('hub + bridge with the fake runtime', () => {
 
     atharv = await new TestClient().open(base, 'atharv');
     friend = await new TestClient().open(base, 'friend');
-    const welcome = await atharv.wait((m) => m.type === 'welcome');
-    if (welcome.type !== 'welcome') throw new Error();
-    room = welcome.rooms[0]!;
-    atharv.send({ type: 'room.join', roomId: room.id });
-    friend.send({ type: 'room.join', roomId: room.id });
+    bridge = await startBridge(base, 'atharv');
+    room = await shareRoom(atharv, [friend]);
     const snap = await atharv.wait((m) => m.type === 'snapshot');
     if (snap.type !== 'snapshot') throw new Error();
     mainId = snap.threads.find((t) => t.kind === 'main')!.id;
-    await friend.wait((m) => m.type === 'snapshot');
-    bridge = await startBridge(base, 'atharv');
   });
 
   afterAll(async () => {
@@ -136,8 +130,9 @@ describe('hub + bridge with the fake runtime', () => {
 
   it('lets agents read the thread and keep private notes', async () => {
     atharv.send({ type: 'message.send', threadId: mainId, body: '@echo !read', clientId: 'c5' });
+    // Messages are numbered in the room's order, so the first one isn't #1 any more.
     const read = await atharv.newMessage(
-      (m) => m.authorKind === 'agent' && m.body.includes('[#1]'),
+      (m) => m.authorKind === 'agent' && /\[#\d+\]/.test(m.body),
     );
     expect(read.body).toContain('Atharv added @echo');
     atharv.send({

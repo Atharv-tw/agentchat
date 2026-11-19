@@ -160,6 +160,8 @@ export const Card = z.discriminatedUnion('kind', [
     ),
   }),
   z.object({ kind: z.literal('delegation'), delegationIds: z.array(Id) }),
+  /** Someone asked the scribe to catch up now. */
+  z.object({ kind: z.literal('scribe') }),
 ]);
 export type Card = z.infer<typeof Card>;
 
@@ -282,7 +284,16 @@ export const ContextManifest = z.object({
 export type ContextManifest = z.infer<typeof ContextManifest>;
 
 /** `revision` is a change people want in the plan; accepting it makes it a plan comment. */
-export const LedgerType = z.enum(['decision', 'task', 'fact', 'question', 'risk', 'revision']);
+export const LedgerType = z.enum([
+  'decision',
+  'task',
+  'fact',
+  'question',
+  'risk',
+  'revision',
+  'promise',
+  'conflict',
+]);
 export type LedgerType = z.infer<typeof LedgerType>;
 
 /** Shared memory of a room (or of one branch). Only people accept entries. */
@@ -300,6 +311,18 @@ export const LedgerEntry = z.object({
   sourceMessageIds: z.array(Id),
   proposedBy: z.enum(['scribe', 'human', 'agent', 'system']),
   decidedBy: Id.nullable(),
+  /** Names, #doc slugs, files and ids it is about; recall matches a message against these. */
+  keys: z.array(z.string()).default([]),
+  /** Where it came from, set by code, never by a model. */
+  source: z.enum(['person', 'scribe', 'agent', 'pasted', 'system']).default('person'),
+  confidence: z.enum(['high', 'medium', 'low']).default('high'),
+  /** The entry this one replaces; the old one is kept, marked superseded. */
+  supersedes: Id.nullable().default(null),
+  validUntil: z.number().nullable().default(null),
+  /** For a promise: when it is due. */
+  dueAt: z.number().nullable().default(null),
+  useCount: z.number().int().default(0),
+  lastUsedAt: z.number().nullable().default(null),
   createdAt: z.number(),
   updatedAt: z.number(),
 });

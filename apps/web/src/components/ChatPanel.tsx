@@ -78,8 +78,8 @@ function PanelBody() {
     <>
       {connected && !bridge.online && hasAgents && (
         <div className="asleep">
-          <b>Your agents are asleep:</b> the laptop they run on isn’t connected. Start it with{' '}
-          <code>pnpm dev</code>, or on a hosted hub use “Connect your laptop” under your name.
+          <b>Your agents are asleep:</b> no computer of yours is connected to run them. Click your
+          name, then “Connect your computer”.
         </div>
       )}
       <Chat />
@@ -114,10 +114,13 @@ function Welcome() {
   const me = useStore((s) => s.me)!;
   const [name, setName] = useState('');
   const [sent, setSent] = useState(false);
+  const withComputer = useStore((s) => s.withComputer);
   const create = (value: string) => {
     if (!value.trim() || sent) return;
-    setSent(true);
-    send({ type: 'room.create', name: value.trim() });
+    withComputer('chat', () => {
+      setSent(true);
+      send({ type: 'room.create', name: value.trim() });
+    });
   };
   return (
     <div className="welcome">

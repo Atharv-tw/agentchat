@@ -21,6 +21,16 @@ const text = (value: unknown) =>
 /** The Agentchat tools allowed for one run, in the order the hub listed them. */
 export function buildTools(names: string[], deps: ToolDeps): ToolSpec[] {
   const all: Record<string, ToolSpec> = {
+    memory_search: {
+      name: 'memory_search',
+      description:
+        "Search this chat's shared memory (decisions, tasks, facts, promises), its docs and its messages. Results come in one bucket per source with the best score.",
+      shape: {
+        query: z.string().min(1),
+        limit: z.number().int().min(1).max(20).optional(),
+      },
+      handler: async (args) => text(await deps.callHub('memory_search', args)),
+    },
     read_messages: {
       name: 'read_messages',
       description:
@@ -62,11 +72,22 @@ export function buildTools(names: string[], deps: ToolDeps): ToolSpec[] {
       },
       handler: async (args) => deps.memory.write(String(args.path), String(args.content)),
     },
-    memory_search: {
-      name: 'memory_search',
+    notes_search: {
+      name: 'notes_search',
       description: 'Search your private notes for a word or phrase.',
       shape: { query: z.string().min(1) },
       handler: async (args) => deps.memory.search(String(args.query)),
+    },
+    memory_offer: {
+      name: 'memory_offer',
+      description:
+        "Offer something from your private notes to this chat's shared memory (a fact, a decision people made, a lesson). It waits for a person to keep it; nothing private is shared until they do.",
+      shape: {
+        type: z.enum(['fact', 'decision', 'risk', 'question']),
+        title: z.string().describe('One line'),
+        body: z.string().optional(),
+      },
+      handler: async (args) => text(await deps.callHub('memory_offer', args)),
     },
     doc_write: {
       name: 'doc_write',

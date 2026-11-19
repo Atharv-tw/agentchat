@@ -16,7 +16,8 @@
     "shot": "tsx scripts/shot.ts",
     "markers": "tsx scripts/export-markers.ts",
     "smoke": "tsx scripts/smoke.ts",
-    "backup": "pnpm --filter @agentchat/hub exec tsx src/backup.ts"
+    "backup": "pnpm --filter @agentchat/hub exec tsx src/backup.ts",
+    "memory-evals": "tsx scripts/memory-evals.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.2",

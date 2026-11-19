@@ -195,8 +195,10 @@ function RailButton({
 
 function NewChat({ onDone }: { onDone: () => void }) {
   const [name, setName] = useState('');
+  const withComputer = useStore((s) => s.withComputer);
   const create = () => {
-    if (name.trim()) send({ type: 'room.create', name: name.trim() });
+    const value = name.trim();
+    if (value) withComputer('chat', () => send({ type: 'room.create', name: value }));
     onDone();
   };
   return (
@@ -517,6 +519,7 @@ function Me({ onSignOut, hosted }: { onSignOut: () => void; hosted: boolean }) {
   const me = useStore((s) => s.me);
   const toast = useStore((s) => s.toast);
   const [share, setShare] = useState<Share | null>(null);
+  const openConnect = useStore((s) => s.openConnect);
   const bridge = useStore((s) => s.bridge);
   const connected = useStore((s) => s.connected);
   const menu = useContextMenu();
@@ -540,23 +543,16 @@ function Me({ onSignOut, hosted }: { onSignOut: () => void; hosted: boolean }) {
         }),
       )
       .catch((e: Error) => toast(e.message));
-  const connectLaptop = () =>
-    post('/api/bridges')
-      .then((b: { token: string; hub: string }) =>
-        setShare({
-          title: 'Connect your laptop',
-          text: `git clone https://github.com/Atharv-tw/agentchat && cd agentchat && pnpm install && AGENTCHAT_HUB=${b.hub} AGENTCHAT_TOKEN=${b.token} pnpm --filter @agentchat/bridge start`,
-          note: 'Run this on the laptop where you’re logged in to Claude Code or Codex. Your agents run there, on your own plan; nothing else leaves it. Keep the command private: it lets that laptop act as you. Next time, just run the last part again.',
-        }),
-      )
-      .catch((e: Error) => toast(e.message));
   const items = hosted
     ? [
         ...(me.isAdmin ? [{ label: 'Invite someone', run: invite }] : []),
-        { label: 'Connect your laptop', run: connectLaptop },
+        { label: 'Connect your computer', run: () => openConnect('menu') },
         { label: 'Sign out', run: onSignOut },
       ]
-    : [{ label: 'Switch user', run: onSignOut }];
+    : [
+        { label: 'Your computers', run: () => openConnect('menu') },
+        { label: 'Switch user', run: onSignOut },
+      ];
   return (
     <>
       {share && <ShareBox share={share} onClose={() => setShare(null)} />}

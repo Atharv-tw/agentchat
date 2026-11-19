@@ -54,14 +54,13 @@ if (own) {
   start('apps/hub', ['tsx', 'src/index.ts'], {
     AGENTCHAT_HUB_PORT: '4199',
     AGENTCHAT_HUB_DATA: join(scratch, 'hub'),
-    AGENTCHAT_SEED_ROOM: '1',
-    AGENTCHAT_SCRIBE_RUNTIME: 'fake',
   });
-  await waitFor(`${hub}/api/dev/users`);
-  start('apps/bridge', ['tsx', 'src/index.ts'], {
+  await waitFor(`${hub}/api/session`);
+  start('apps/bridge', ['tsx', 'src/cli.ts', 'run'], {
     AGENTCHAT_HUB: hub,
     AGENTCHAT_HOME: join(scratch, 'bridge'),
     AGENTCHAT_DEV_USER: 'atharv',
+    AGENTCHAT_SCRIBE_RUNTIME: 'fake',
   });
   start('apps/web', ['vite', '--port', '5199', '--strictPort'], { AGENTCHAT_HUB: hub });
   await waitFor(APP);
@@ -94,7 +93,8 @@ const open = async (as: string, view: '3d' | 'map'): Promise<Page> => {
   const page = await context.newPage();
   page.on('pageerror', (e) => errors.push(`${as}: ${e.message}`));
   await page.goto(`${APP}/?as=${as}`);
-  await page.getByPlaceholder(/Message the room/).waitFor({ timeout: 15_000 });
+  // Ready once this browser's own copy has loaded: the chats rail is there.
+  await page.getByRole('navigation', { name: 'Chats' }).waitFor({ timeout: 30_000 });
   return page;
 };
 
@@ -115,14 +115,23 @@ const rail = async (page: Page) => {
 // Everything happens in its own chat, so real chats never fill up with test agents.
 const smokeChat = async (page: Page, wait = false) => {
   const list = await rail(page);
-  // The chats list fills in after connecting; HQ is always there.
-  await list.getByRole('button', { name: '# HQ', exact: true }).waitFor();
+  // The chats list fills in from this browser's own copy shortly after connecting.
+  await page.waitForTimeout(1500);
   const row = list.getByRole('button', { name: `# ${CHAT}`, exact: true }).first();
   if (wait) await row.waitFor({ timeout: 10_000 });
   else if ((await row.count()) === 0) return false;
-  await row.click();
-  await page.locator('.chattitle').getByText(`# ${CHAT}`).waitFor();
-  return true;
+  // The main chat's typing bar says "Message the room"; a private chat's doesn't.
+  for (let i = 0; i < 3; i++) {
+    await row.click();
+    const ok = await page
+      .getByPlaceholder(/Message the room/)
+      .waitFor({ timeout: 5_000 })
+      .then(() => true)
+      .catch(() => false);
+    if (ok) return true;
+    await rail(page);
+  }
+  throw new Error(`${CHAT}'s main chat did not open`);
 };
 if (!(await smokeChat(atharv))) {
   await (await rail(atharv)).getByRole('button', { name: 'New chat' }).click();
@@ -172,6 +181,12 @@ if ((await railOf(friend).locator('.tree-row.kind-dm', { hasText: name }).count(
 
 // Retire the test agent from its card, the way its owner would.
 await smokeChat(atharv);
+// Back in the main chat, its reply is there to click its name on.
+await atharv
+  .locator('.msg')
+  .getByText(`Got it: "@${name} hello`)
+  .first()
+  .waitFor({ timeout: 20_000 });
 await atharv.locator('.msg button.name', { hasText: name }).first().click();
 await atharv.getByRole('button', { name: 'Retire', exact: true }).click();
 await atharv.getByRole('button', { name: 'Retire it' }).click();

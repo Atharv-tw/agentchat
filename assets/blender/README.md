@@ -31,15 +31,15 @@ blender -b --factory-startup -P assets/blender/build_character.py
 
 Names the app reads, besides the markers:
 
-| Name | What the app does with it |
-| --- | --- |
-| materials `theme_floor`, `theme_wall`, `theme_ground`, `theme_path`, `theme_edge` | White in light mode, black in dark mode |
-| material `lamp` | Glows at night |
-| material `leaf…`, `trunk` | Darker at night |
-| objects `zoneA_tint` … `zoneD_tint` (rug and blankets) | That corner's person's colour |
-| objects `zoneA_desk_01_screen` …, `zoneA_human_desk_screen` | Light up while someone works at that desk |
-| character material `tint` | Each agent's or person's colour |
-| character objects `variant_human_hair`, `variant_agent_antenna` | Hair on people, an antenna on agents |
+| Name                                                                              | What the app does with it                 |
+| --------------------------------------------------------------------------------- | ----------------------------------------- |
+| materials `theme_floor`, `theme_wall`, `theme_ground`, `theme_path`, `theme_edge` | White in light mode, black in dark mode   |
+| material `lamp`                                                                   | Glows at night                            |
+| material `leaf…`, `trunk`                                                         | Darker at night                           |
+| objects `zoneA_tint` … `zoneD_tint` (rug and blankets)                            | That corner's person's colour             |
+| objects `zoneA_desk_01_screen` …, `zoneA_human_desk_screen`                       | Light up while someone works at that desk |
+| character material `tint`                                                         | Each agent's or person's colour           |
+| character objects `variant_human_hair`, `variant_agent_antenna`                   | Hair on people, an antenna on agents      |
 
 To start from your own models instead, follow the steps below.
 

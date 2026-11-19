@@ -89,7 +89,27 @@ export type MenuState = { x: number; y: number; items: MenuItem[] };
 type Actions = {
   apply(msg: HubToClient): void;
   setConnected(connected: boolean): void;
+  /** This browser as a device: ready, waiting for approval, signed out, or open in another tab. */
+  device: { state: string; canSelfApprove: boolean };
+  setDevice(state: string, canSelfApprove: boolean): void;
+  /** Your devices (browsers and computers), a code being shown, and devices waiting for a yes. */
+  devices: import('@agentchat/protocol').DeviceInfo[];
+  pairCode: { code: string; expiresAt: number } | null;
+  pendingDevices: import('@agentchat/protocol').DeviceInfo[];
+  runContexts: Record<string, { manifest: unknown; prompt: string | null }>;
   setActiveThread(id: string | null): void;
+  /**
+   * The "Connect your computer" dialog: open from the menu, or because you tried to start a chat
+   * or send a message while no computer of yours is running your agents. What you were
+   * doing (`action`); it goes ahead if you carry on without a computer.
+   */
+  connect: { why: 'menu' | 'chat' | 'message'; action: (() => void) | null } | null;
+  /** You said "not now" this session, so starting chats and sending don't ask again. */
+  connectSkipped: boolean;
+  openConnect(why: 'menu' | 'chat' | 'message', action?: () => void): void;
+  closeConnect(carryOn: boolean): void;
+  /** Runs `action` now if a computer of yours is online (or you skipped); otherwise asks first. */
+  withComputer(why: 'chat' | 'message', action: () => void): void;
   setTheme(theme: Theme): void;
   setPanelWidth(width: number, save?: boolean): void;
   setPanelHidden(hidden: boolean): void;
@@ -148,6 +168,11 @@ function insertMessage(list: Message[] | undefined, message: Message): Message[]
 
 export const useStore = create<State & Actions>((set, get) => ({
   connected: false,
+  device: { state: 'connecting', canSelfApprove: false },
+  devices: [],
+  pairCode: null,
+  pendingDevices: [],
+  runContexts: {},
   me: null,
   users: {},
   rooms: [],
@@ -199,6 +224,21 @@ export const useStore = create<State & Actions>((set, get) => ({
     }),
 
   setConnected: (connected) => set({ connected }),
+  setDevice: (state, canSelfApprove) => set({ device: { state, canSelfApprove } }),
+  connect: null,
+  connectSkipped: false,
+  openConnect: (why, action) => set({ connect: { why, action: action ?? null } }),
+  closeConnect: (carryOn) => {
+    const pending = get().connect;
+    set({ connect: null, ...(carryOn && pending?.why !== 'menu' ? { connectSkipped: true } : {}) });
+    if (carryOn) pending?.action?.();
+  },
+  withComputer: (why, action) => {
+    const { connected, bridge, connectSkipped } = get();
+    // Only ask when the hub is reachable and says none of your computers is online.
+    if (!connected || bridge.online || connectSkipped) action();
+    else set({ connect: { why, action } });
+  },
   setActiveThread: (activeThreadId) => {
     if (activeThreadId) remember(THREAD_KEY, activeThreadId);
     set({ activeThreadId });
@@ -430,7 +470,36 @@ export const useStore = create<State & Actions>((set, get) => ({
         }));
         return;
       case 'error':
-        get().toast(msg.message);
+        if (msg.message) get().toast(msg.message);
+        return;
+      case 'computers':
+        set((s) => ({
+          devices: msg.devices,
+          pendingDevices: s.pendingDevices.filter(
+            (p) => !msg.devices.some((d) => d.deviceId === p.deviceId && d.sig),
+          ),
+        }));
+        return;
+      case 'pair.code':
+        set({ pairCode: { code: msg.code, expiresAt: msg.expiresAt } });
+        return;
+      case 'device.pending':
+        set((s) => ({
+          pendingDevices: [
+            ...s.pendingDevices.filter((d) => d.deviceId !== msg.device.deviceId),
+            msg.device,
+          ],
+        }));
+        return;
+      case 'run.context':
+        set((s) => ({
+          runContexts: {
+            ...s.runContexts,
+            [msg.runId]: { manifest: msg.manifest, prompt: msg.prompt },
+          },
+        }));
+        return;
+      case 'device.state':
         return;
       case 'ack':
         return;

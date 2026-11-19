@@ -1,16 +1,9 @@
 import type { ClientToHub, HubToClient } from '@agentchat/protocol';
 import { useStore } from './store';
 
-let ws: WebSocket | null = null;
+let worker: Worker | null = null;
 let handle: string | null = null;
-let backoff = 500;
 let joinedRoomId: string | null = null;
-/**
- * True once the room is joined on this connection, or once the hub has said hello to someone
- * with no chats yet (so they can create their first). Actions wait until then.
- */
-let inRoom = false;
-const queue: string[] = [];
 const ROOM_KEY = 'agentchat.room';
 
 function lastRoom(): string | null {
@@ -21,86 +14,100 @@ function lastRoom(): string | null {
   }
 }
 
-/** Connects as a dev user. Reconnects on its own and rejoins the room it was in. */
-export function connect(asHandle: string): void {
-  handle = asHandle;
-  open();
+/** What this browser is called in "Your devices". */
+function deviceName(): string {
+  const ua = navigator.userAgent;
+  const browser = /Firefox\//.test(ua)
+    ? 'Firefox'
+    : /Edg\//.test(ua)
+      ? 'Edge'
+      : /Chrome\//.test(ua)
+        ? 'Chrome'
+        : /Safari\//.test(ua)
+          ? 'Safari'
+          : 'Browser';
+  const os = /Mac OS X/.test(ua)
+    ? 'Mac'
+    : /Windows/.test(ua)
+      ? 'Windows'
+      : /Android/.test(ua)
+        ? 'Android'
+        : /iPhone|iPad/.test(ua)
+          ? 'iPhone'
+          : /Linux/.test(ua)
+            ? 'Linux'
+            : '';
+  return os ? `${browser} on ${os}` : browser;
 }
 
-function open(): void {
-  if (!handle) return;
+function onMessage(msg: HubToClient): void {
+  const state = useStore.getState();
+  if (msg.type === 'error' && !msg.message) return;
+  if (msg.type === 'device.state') {
+    state.setConnected(msg.state === 'ready');
+    state.setDevice(msg.state, msg.canSelfApprove);
+    return;
+  }
+  state.apply(msg);
+  if (msg.type === 'welcome') {
+    const want = joinedRoomId ?? lastRoom();
+    const target = msg.rooms.find((r) => r.id === want) ?? msg.rooms[0];
+    if (target) joinRoom(target.id);
+  }
+  if (msg.type === 'snapshot') {
+    joinedRoomId = msg.room.id;
+    try {
+      localStorage.setItem(ROOM_KEY, msg.room.id);
+    } catch {
+      // Not remembered across reloads; fine.
+    }
+  }
+}
+
+/**
+ * Starts this browser's device: a Worker holding your copy of the chats and talking to the hub.
+ * On a dev hub `asHandle` picks the seeded person; on a hosted one the session cookie says.
+ */
+export function connect(asHandle: string, hosted = false): void {
+  handle = asHandle;
+  worker?.terminate();
+  worker = new Worker(new URL('./device/worker.ts', import.meta.url), { type: 'module' });
+  worker.onmessage = (
+    ev: MessageEvent<{ type: string; msg?: HubToClient; persistent?: boolean; error?: string }>,
+  ) => {
+    const data = ev.data;
+    if (data.type === 'ui' && data.msg) onMessage(data.msg);
+    else if (data.type === 'busy') useStore.getState().setDevice('busy', false);
+    else if (data.type === 'storage' && data.persistent === false)
+      useStore
+        .getState()
+        .toast('This browser can’t keep your chats offline; they load from your other devices.');
+    else if (data.type === 'failed') useStore.getState().toast(`Couldn’t start: ${data.error}`);
+  };
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const socket = new WebSocket(
-    `${proto}://${location.host}/ws/client?devUser=${encodeURIComponent(handle)}`,
-  );
-  ws = socket;
-  socket.onopen = () => {
-    backoff = 500;
-    inRoom = false;
-    useStore.getState().setConnected(true);
-  };
-  socket.onmessage = (event) => {
-    const msg = JSON.parse(event.data as string) as HubToClient;
-    const state = useStore.getState();
-    state.apply(msg);
-    if (msg.type === 'welcome') {
-      const want = joinedRoomId ?? lastRoom();
-      const target = msg.rooms.find((r) => r.id === want) ?? msg.rooms[0];
-      if (target) joinRoom(target.id);
-      else {
-        inRoom = true;
-        flush();
-      }
-    }
-    if (msg.type === 'snapshot') {
-      // The hub may have moved us (a new chat joins it at once); rejoin that one after a reconnect.
-      joinedRoomId = msg.room.id;
-      try {
-        localStorage.setItem(ROOM_KEY, msg.room.id);
-      } catch {
-        // Not remembered across reloads; fine.
-      }
-      // Only now does the hub know which room this connection is in, so its replies reach us.
-      inRoom = true;
-      flush();
-    }
-  };
-  socket.onclose = (event) => {
-    inRoom = false;
-    useStore.getState().setConnected(false);
-    if (ws !== socket) return;
-    if (event.code === 4001) {
-      useStore.getState().toast('The hub does not know you. Pick a user again.');
-      return;
-    }
-    setTimeout(open, backoff);
-    backoff = Math.min(backoff * 2, 8000);
-  };
+  const query = hosted ? '' : `?devUser=${encodeURIComponent(asHandle)}`;
+  worker.postMessage({
+    type: 'start',
+    url: `${proto}://${location.host}/ws/device${query}`,
+    dev: !hosted,
+    key: `${location.host}-${hosted ? 'me' : asHandle}`.replace(/[^a-z0-9.-]/gi, '_'),
+    deviceName: deviceName(),
+  });
 }
 
 export function disconnect(): void {
-  const socket = ws;
-  ws = null;
+  worker?.terminate();
+  worker = null;
   handle = null;
-  socket?.close();
-}
-
-function flush(): void {
-  if (ws?.readyState !== WebSocket.OPEN) return;
-  for (const raw of queue.splice(0)) ws.send(raw);
 }
 
 export function send(msg: ClientToHub): void {
-  const raw = JSON.stringify(msg);
-  if (ws?.readyState === WebSocket.OPEN && inRoom) ws.send(raw);
-  else queue.push(raw);
+  worker?.postMessage({ type: 'ui', msg });
 }
 
 export function joinRoom(roomId: string): void {
   joinedRoomId = roomId;
-  inRoom = false;
-  const raw = JSON.stringify({ type: 'room.join', roomId } satisfies ClientToHub);
-  if (ws?.readyState === WebSocket.OPEN) ws.send(raw);
+  send({ type: 'room.join', roomId });
 }
 
 /** Opens a thread in any chat: switches straight to it here, or joins its chat first. */
