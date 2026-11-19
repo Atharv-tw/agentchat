@@ -161,6 +161,12 @@ export class Store {
     return r ? toUser(r) : null;
   }
 
+  /** A username's account and stored password hash, for signing in; null if there's no such user. */
+  passwordOf(handle: string): { user: PublicUser; hash: string | null } | null {
+    const r = this.db.select().from(t.users).where(eq(t.users.handle, handle.toLowerCase())).get();
+    return r ? { user: toUser(r), hash: r.passwordHash } : null;
+  }
+
   userByGithub(githubId: string): PublicUser | null {
     const r = this.db.select().from(t.users).where(eq(t.users.githubId, githubId)).get();
     return r ? toUser(r) : null;
@@ -175,6 +181,7 @@ export class Store {
     displayName: string,
     isAdmin = false,
     githubId: string | null = null,
+    passwordHash: string | null = null,
   ): PublicUser {
     const row = {
       id: newId('u'),
@@ -182,6 +189,7 @@ export class Store {
       displayName,
       isAdmin,
       githubId,
+      passwordHash,
       createdAt: Date.now(),
     };
     this.db.insert(t.users).values(row).run();

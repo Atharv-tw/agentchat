@@ -21,6 +21,8 @@ export const users = sqliteTable('users', {
   handle: text('handle').notNull().unique(),
   displayName: text('display_name').notNull(),
   githubId: text('github_id').unique(),
+  /** scrypt$N$salt$hash, for people who sign up with a username and password. */
+  passwordHash: text('password_hash'),
   isAdmin: integer('is_admin', { mode: 'boolean' }).notNull().default(false),
   createdAt: integer('created_at').notNull(),
 });

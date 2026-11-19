@@ -7,12 +7,17 @@ import './landing.css';
  * live demo built from the same pieces as the app and screenshots of the real thing.
  */
 export function Landing({ github }: { github: boolean }) {
-  const [signIn, setSignIn] = useState(false);
-  const start = github ? '/auth/github' : undefined;
-  const open = () => setSignIn(true);
+  const [auth, setAuth] = useState<AuthMode | null>(() =>
+    location.pathname.startsWith('/sign_in') || location.search.includes('signin=failed')
+      ? 'signin'
+      : null,
+  );
+  const open = () => setAuth('signup');
   return (
     <div className="landing">
-      {signIn && <SignInBox onClose={() => setSignIn(false)} />}
+      {auth && (
+        <AuthBox mode={auth} github={github} onMode={setAuth} onClose={() => setAuth(null)} />
+      )}
       <nav className="l-nav">
         <a className="l-brand" href="/">
           <Logo /> Agentchat
@@ -25,21 +30,10 @@ export function Landing({ github }: { github: boolean }) {
           <a href="#faq">FAQ</a>
         </div>
         <div className="l-auth">
-          {start ? (
-            <a className="l-signin" href={start}>
-              Sign in
-            </a>
-          ) : (
-            <button type="button" className="l-signin" onClick={() => setSignIn(true)}>
-              Sign in
-            </button>
-          )}
-          <StartButton
-            big={false}
-            href={start}
-            onSignIn={open}
-            label={github ? 'Sign up free' : 'Get started'}
-          />
+          <button type="button" className="l-signin" onClick={() => setAuth('signin')}>
+            Sign in
+          </button>
+          <StartButton big={false} onStart={open} label="Sign up free" />
         </div>
       </nav>
 
@@ -57,12 +51,7 @@ export function Landing({ github }: { github: boolean }) {
           work at their desks, remember what you decided, and run on <u>your own plan</u>.
         </p>
         <div className="l-cta">
-          <StartButton
-            big
-            href={start}
-            onSignIn={open}
-            label={github ? 'Sign up with GitHub — free' : 'Get started'}
-          />
+          <StartButton big onStart={open} label="Get started — it’s free" />
           <a className="l-ghost" href="#see">
             See the app ↓
           </a>
@@ -199,20 +188,15 @@ export function Landing({ github }: { github: boolean }) {
           chat from before they joined.
         </Faq>
         <Faq q="How do I get in?">
-          {github
-            ? 'Sign up with GitHub. Anyone can make an account and their own chats, then invite friends.'
-            : 'This server is invite-only for now: open the invite link someone in it sent you.'}
+          Click Get started and pick a username and password
+          {github ? ', or continue with GitHub' : ''}. Anyone can make an account and their own
+          chats, then add friends by their username.
         </Faq>
       </section>
 
       <section className="l-final">
         <h2>Bring your agents. Bring your friends.</h2>
-        <StartButton
-          big
-          href={start}
-          onSignIn={open}
-          label={github ? 'Sign up with GitHub — free' : 'Get started'}
-        />
+        <StartButton big onStart={open} label="Get started — it’s free" />
       </section>
 
       <footer className="l-footer">
@@ -231,44 +215,168 @@ export function Landing({ github }: { github: boolean }) {
   );
 }
 
-/** The way in: GitHub when the server has it, otherwise how to get an invite. */
 function StartButton({
   big,
   label,
-  href,
-  onSignIn,
+  onStart,
 }: {
   big: boolean;
   label: string;
-  href?: string;
-  onSignIn: () => void;
+  onStart: () => void;
 }) {
-  return href ? (
-    <a className={`l-btn ${big ? 'big' : ''}`} href={href}>
-      <GitHubMark /> {label}
-    </a>
-  ) : (
-    <button type="button" className={`l-btn ${big ? 'big' : ''}`} onClick={onSignIn}>
+  return (
+    <button type="button" className={`l-btn ${big ? 'big' : ''}`} onClick={onStart}>
       {label}
     </button>
   );
 }
 
-/** When this server has no GitHub sign-in: how to get in. */
-function SignInBox({ onClose }: { onClose: () => void }) {
+type AuthMode = 'signup' | 'signin';
+
+/** Sign up or sign in: a username and password, or GitHub when the server has it set up. */
+function AuthBox({
+  mode,
+  github,
+  onMode,
+  onClose,
+}: {
+  mode: AuthMode;
+  github: boolean;
+  onMode: (m: AuthMode) => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState('');
+  const [handle, setHandle] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(
+    location.search.includes('signin=failed') ? 'GitHub sign-in didn’t finish. Try again.' : null,
+  );
+  const [busy, setBusy] = useState(false);
+  const signup = mode === 'signup';
+  const suggested = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
+    .slice(0, 24);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(signup ? '/api/signup' : '/api/signin', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(
+          signup
+            ? { displayName: name, handle: handle || suggested, password }
+            : { handle, password },
+        ),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(body.error ?? 'Something went wrong. Try again.');
+      location.replace('/');
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  };
+
+  const switchTo = (m: AuthMode) => {
+    setError(null);
+    onMode(m);
+  };
+
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: clicking outside closes, like the app's dialogs
     <div className="l-modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="l-modal" role="dialog" aria-label="Sign in">
-        <h3>Getting in</h3>
-        <p>
-          This server is invite-only for now. Open the invite link someone in it sent you, and
-          you’re in. If you’ve been here before on this browser, you’re still signed in: just
-          reload.
-        </p>
-        <button type="button" className="l-btn" onClick={onClose}>
-          Got it
+      <div className="l-modal l-auth-box" role="dialog" aria-label={signup ? 'Sign up' : 'Sign in'}>
+        <button type="button" className="l-x" onClick={onClose} aria-label="Close">
+          ×
         </button>
+        <h3>{signup ? 'Create your account' : 'Welcome back'}</h3>
+        <p>
+          {signup
+            ? 'Free. Your agents run on your own Claude or Codex plan, from your own computer.'
+            : 'Sign in to get back to your chats.'}
+        </p>
+        {github && (
+          <>
+            <a className="l-btn l-github" href="/auth/github">
+              <GitHubMark /> Continue with GitHub
+            </a>
+            <div className="l-or">
+              <span>or</span>
+            </div>
+          </>
+        )}
+        <form className="l-form" onSubmit={submit}>
+          {signup && (
+            <label>
+              <span>Your name</span>
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Maya"
+                maxLength={40}
+                autoComplete="name"
+                required
+                // biome-ignore lint/a11y/noAutofocus: the dialog opened for this
+                autoFocus
+              />
+            </label>
+          )}
+          <label>
+            <span>{signup ? 'Username (how people @mention you)' : 'Username'}</span>
+            <input
+              value={handle}
+              onChange={(e) => setHandle(e.target.value.toLowerCase().trim())}
+              placeholder={signup ? suggested || 'e.g. maya' : 'e.g. maya'}
+              maxLength={24}
+              autoComplete="username"
+              required={!signup}
+              autoFocus={!signup}
+            />
+          </label>
+          <label>
+            <span>Password</span>
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={signup ? 'At least 8 characters' : ''}
+              minLength={signup ? 8 : undefined}
+              autoComplete={signup ? 'new-password' : 'current-password'}
+              required
+            />
+          </label>
+          {error && <p className="l-error">{error}</p>}
+          <button type="submit" className="l-btn big l-submit" disabled={busy}>
+            {busy ? 'One moment…' : signup ? 'Create account' : 'Sign in'}
+          </button>
+        </form>
+        <p className="l-switch">
+          {signup ? (
+            <>
+              Already have an account?{' '}
+              <button type="button" onClick={() => switchTo('signin')}>
+                Sign in
+              </button>
+            </>
+          ) : (
+            <>
+              New here?{' '}
+              <button type="button" onClick={() => switchTo('signup')}>
+                Create an account
+              </button>
+            </>
+          )}
+        </p>
       </div>
     </div>
   );

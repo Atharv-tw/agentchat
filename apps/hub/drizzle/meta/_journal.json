@@ -8,6 +8,13 @@
       "when": 1794861250669,
       "tag": "0000_relay",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1795105689919,
+      "tag": "0001_passwords",
+      "breakpoints": true
     }
   ]
 }
