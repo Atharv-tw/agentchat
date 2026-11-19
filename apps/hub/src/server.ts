@@ -86,6 +86,11 @@ const TYPES: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.wasm': 'application/wasm',
   '.glb': 'model/gltf-binary',
   '.json': 'application/json',
   '.woff2': 'font/woff2',
@@ -95,7 +100,13 @@ const TYPES: Record<string, string> = {
 function serveWeb(app: FastifyInstance, dir: string): void {
   const root = normalize(dir);
   app.setNotFoundHandler(async (req, reply) => {
-    if (req.method !== 'GET' || req.url.startsWith('/api/') || req.url.startsWith('/ws/'))
+    // HEAD too: the app asks whether the 3D models are there before loading them.
+    const head = req.method === 'HEAD';
+    if (
+      (req.method !== 'GET' && !head) ||
+      req.url.startsWith('/api/') ||
+      req.url.startsWith('/ws/')
+    )
       return reply.code(404).send({ error: 'not found' });
     const path = normalize(join(root, decodeURIComponent(req.url.split('?')[0]!)));
     const inside = path.startsWith(root) && extname(path) !== '';
@@ -106,7 +117,9 @@ function serveWeb(app: FastifyInstance, dir: string): void {
       'cache-control',
       file.includes('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
     );
-    return reply.type(TYPES[extname(file)] ?? 'application/octet-stream').send(body);
+    reply.type(TYPES[extname(file)] ?? 'application/octet-stream');
+    if (head) return reply.header('content-length', body.length).send();
+    return reply.send(body);
   });
 }
 
