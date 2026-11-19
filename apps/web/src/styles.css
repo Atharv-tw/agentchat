@@ -2163,3 +2163,19 @@ button.tree-row {
     bottom: 68px;
   }
 }
+
+/* ---- joining a hosted hub ------------------------------------------------- */
+
+.join {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  text-align: left;
+}
+.error-text {
+  color: var(--danger);
+}
+.modal.share pre {
+  white-space: pre-wrap;
+  word-break: break-all;
+}

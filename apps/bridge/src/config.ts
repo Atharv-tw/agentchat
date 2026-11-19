@@ -6,6 +6,8 @@ export const VERSION = '0.1.0';
 
 export const home = resolve(process.env.AGENTCHAT_HOME ?? join(homedir(), '.agentchat'));
 export const hubUrl = (process.env.AGENTCHAT_HUB ?? 'http://127.0.0.1:4100').replace(/\/$/, '');
+/** A device token from the hub's "Connect your laptop", used once to pair; then kept in config. */
+export const pairToken = process.env.AGENTCHAT_TOKEN ?? null;
 /** Dev only: pair with the local hub as this user without a code. */
 export const devUser = process.env.AGENTCHAT_DEV_USER ?? null;
 

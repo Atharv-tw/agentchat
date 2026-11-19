@@ -19,7 +19,7 @@ const THEME_TEXT: Record<Theme, string> = {
  * The thin bar on the left. Hovering it opens the full list: every chat, the subchats nested
  * under it, your private chats with agents, and your agents. It closes when the pointer leaves.
  */
-export function Rail({ onSignOut }: { onSignOut: () => void }) {
+export function Rail({ onSignOut, hosted }: { onSignOut: () => void; hosted: boolean }) {
   const [open, setOpen] = useState(false);
   const [naming, setNaming] = useState(false);
   const [query, setQuery] = useState('');
@@ -169,7 +169,7 @@ export function Rail({ onSignOut }: { onSignOut: () => void }) {
         label={THEME_TEXT[theme]}
         onClick={() => setTheme(NEXT_THEME[theme])}
       />
-      <Me onSignOut={onSignOut} />
+      <Me onSignOut={onSignOut} hosted={hosted} />
     </nav>
   );
 }
@@ -466,9 +466,57 @@ function NewAgentRow() {
   );
 }
 
+type Share = { title: string; text: string; note: string };
+
+/** A link or command to copy, shown once (it holds a secret). */
+function ShareBox({ share, onClose }: { share: Share; onClose: () => void }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div
+      className="backdrop"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      onKeyDown={(e) => e.key === 'Escape' && onClose()}
+    >
+      <div className="modal share" role="dialog" aria-label={share.title}>
+        <h2>{share.title}</h2>
+        <p className="hint">{share.note}</p>
+        <pre className="prompt-text">{share.text}</pre>
+        <footer>
+          <button type="button" className="btn" onClick={onClose}>
+            Done
+          </button>
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() =>
+              void navigator.clipboard?.writeText(share.text).then(() => setCopied(true))
+            }
+          >
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+/** Sends an empty JSON body: through the Cloudflare tunnel a bodiless POST is turned away as an unknown media type. */
+const post = async (url: string) => {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+  });
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error ?? `failed (${res.status})`);
+  return body;
+};
+
 /** You, and whether your bridge (which runs your agents) is online. */
-function Me({ onSignOut }: { onSignOut: () => void }) {
+function Me({ onSignOut, hosted }: { onSignOut: () => void; hosted: boolean }) {
   const me = useStore((s) => s.me);
+  const toast = useStore((s) => s.toast);
+  const [share, setShare] = useState<Share | null>(null);
   const bridge = useStore((s) => s.bridge);
   const connected = useStore((s) => s.connected);
   const menu = useContextMenu();
@@ -482,23 +530,53 @@ function Me({ onSignOut }: { onSignOut: () => void }) {
       : claude?.ok
         ? `Agents ready · ${claude.detail}`
         : 'Agents ready';
+  const invite = () =>
+    post('/api/invites')
+      .then((b: { url: string }) =>
+        setShare({
+          title: 'Invite someone',
+          text: b.url,
+          note: 'Send this link to one person. It works once and expires in 7 days.',
+        }),
+      )
+      .catch((e: Error) => toast(e.message));
+  const connectLaptop = () =>
+    post('/api/bridges')
+      .then((b: { token: string; hub: string }) =>
+        setShare({
+          title: 'Connect your laptop',
+          text: `git clone https://github.com/Atharv-tw/agentchat && cd agentchat && pnpm install && AGENTCHAT_HUB=${b.hub} AGENTCHAT_TOKEN=${b.token} pnpm --filter @agentchat/bridge start`,
+          note: 'Run this on the laptop where you’re logged in to Claude Code or Codex. Your agents run there, on your own plan; nothing else leaves it. Keep the command private: it lets that laptop act as you. Next time, just run the last part again.',
+        }),
+      )
+      .catch((e: Error) => toast(e.message));
+  const items = hosted
+    ? [
+        ...(me.isAdmin ? [{ label: 'Invite someone', run: invite }] : []),
+        { label: 'Connect your laptop', run: connectLaptop },
+        { label: 'Sign out', run: onSignOut },
+      ]
+    : [{ label: 'Switch user', run: onSignOut }];
   return (
-    <button
-      type="button"
-      className="rail-row me"
-      onClick={(e) => menu(e, [{ label: 'Switch user', run: onSignOut }])}
-      title={bridge.runtimes.map((r) => `${r.id}: ${r.detail}`).join('\n') || status}
-    >
-      <span className="rail-icon">
-        <span className="avatar" style={{ background: personColor(me.handle) }}>
-          {me.displayName.slice(0, 1).toUpperCase()}
-          <span className={`dot ${ready ? 'on' : ''}`} />
+    <>
+      {share && <ShareBox share={share} onClose={() => setShare(null)} />}
+      <button
+        type="button"
+        className="rail-row me"
+        onClick={(e) => menu(e, items)}
+        title={bridge.runtimes.map((r) => `${r.id}: ${r.detail}`).join('\n') || status}
+      >
+        <span className="rail-icon">
+          <span className="avatar" style={{ background: personColor(me.handle) }}>
+            {me.displayName.slice(0, 1).toUpperCase()}
+            <span className={`dot ${ready ? 'on' : ''}`} />
+          </span>
         </span>
-      </span>
-      <span className="label who">
-        <b>{me.displayName}</b>
-        <span className="hint small">{status}</span>
-      </span>
-    </button>
+        <span className="label who">
+          <b>{me.displayName}</b>
+          <span className="hint small">{status}</span>
+        </span>
+      </button>
+    </>
   );
 }

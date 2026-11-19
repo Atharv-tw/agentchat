@@ -7,6 +7,7 @@ import {
   home,
   hubUrl,
   loadConfig,
+  pairToken,
   saveConfig,
   VERSION,
 } from './config';
@@ -25,6 +26,12 @@ const runtimes = new Map<RuntimeId, Runtime>([
 const agents = new LocalAgents(home);
 
 let config: BridgeConfig | null = loadConfig();
+// Pairing with a hosted hub: the command from "Connect your laptop" carries a device token.
+if (pairToken && config?.token !== pairToken) {
+  config = { hub: hubUrl, token: pairToken, handle: '' };
+  saveConfig(config);
+  console.log(`[bridge] paired with ${hubUrl}`);
+}
 let pairing = false;
 
 /** Dev only: asks the local hub for a device token for the dev user, retrying until it is up. */
@@ -107,7 +114,7 @@ const connection = new HubConnection({
 if (!config) {
   if (!devUser) {
     console.error(
-      '[bridge] not paired. In dev, set AGENTCHAT_DEV_USER to pair with the local hub.',
+      '[bridge] not paired. Use the command from "Connect your laptop" in Agentchat, or in dev set AGENTCHAT_DEV_USER.',
     );
     process.exit(1);
   }

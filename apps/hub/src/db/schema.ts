@@ -21,7 +21,31 @@ export const users = sqliteTable('users', {
   handle: text('handle').notNull().unique(),
   displayName: text('display_name').notNull(),
   ownerRules: text('owner_rules').notNull().default(''),
+  /** Can make invite links. The first person to join a hosted hub is its admin. */
+  isAdmin: integer('is_admin', { mode: 'boolean' }).notNull().default(false),
   createdAt: integer('created_at').notNull(),
+});
+
+/** One-time links that let a new person join a hosted hub. Only the code's hash is kept. */
+export const invites = sqliteTable('invites', {
+  id: text('id').primaryKey(),
+  codeHash: text('code_hash').notNull().unique(),
+  createdBy: text('created_by').references(() => users.id),
+  createdAt: integer('created_at').notNull(),
+  expiresAt: integer('expires_at').notNull(),
+  usedBy: text('used_by').references(() => users.id),
+  usedAt: integer('used_at'),
+});
+
+/** A signed-in browser. The cookie holds the token; only its hash is kept. */
+export const sessions = sqliteTable('sessions', {
+  id: text('id').primaryKey(),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id),
+  tokenHash: text('token_hash').notNull().unique(),
+  createdAt: integer('created_at').notNull(),
+  lastSeenAt: integer('last_seen_at').notNull(),
 });
 
 export const bridges = sqliteTable('bridges', {

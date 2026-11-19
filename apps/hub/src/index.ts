@@ -9,7 +9,11 @@ const { app } = await createServer({
   devUsers: config.devUsers,
   seedRoom: config.seedRoom,
   scribeRuntime: config.scribeRuntime,
+  auth: { ownerCode: config.ownerCode, publicUrl: config.publicUrl },
+  webDir: config.dev ? null : config.webDir,
 });
+if (!config.dev && !config.ownerCode)
+  console.warn('[hub] hosted mode: set AGENTCHAT_OWNER_CODE so the first person can join.');
 
 await app.listen({ host: config.host, port: config.port });
 console.log(`[hub] listening on http://${config.host}:${config.port} (data: ${config.dataDir})`);

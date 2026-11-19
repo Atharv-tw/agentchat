@@ -16,7 +16,12 @@ function devUsers(spec: string): { handle: string; displayName: string }[] {
 
 export const config = {
   host: process.env.AGENTCHAT_HUB_HOST ?? '127.0.0.1',
-  port: Number(process.env.AGENTCHAT_HUB_PORT ?? 4100),
+  port: Number(process.env.AGENTCHAT_HUB_PORT ?? process.env.PORT ?? 4100),
+  /** Hosted hubs: the code that makes the first person to join the admin, and the public address. */
+  ownerCode: process.env.AGENTCHAT_OWNER_CODE || null,
+  publicUrl: process.env.AGENTCHAT_PUBLIC_URL?.replace(/\/$/, '') || null,
+  /** The built web app, served by the hub when it is hosted. */
+  webDir: resolve(repoRoot, 'apps/web/dist'),
   dataDir: resolve(process.env.AGENTCHAT_HUB_DATA ?? resolve(repoRoot, '.agentchat-dev/hub')),
   /** Dev mode: sign in by picking a seeded user, and pair local bridges without a code. */
   dev: process.env.AGENTCHAT_DEV !== '0',
