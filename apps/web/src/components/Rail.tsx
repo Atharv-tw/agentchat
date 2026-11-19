@@ -2,7 +2,6 @@ import type { Agent, Room, Thread } from '@agentchat/protocol';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { joinRoom, openThread, send } from '../socket';
 import { type MenuItem, personColor, type Theme, useStore } from '../store';
-import { ConnectComputer } from './Devices';
 import { Icon, type IconName } from './icons';
 import { useContextMenu } from './Menu';
 
@@ -196,8 +195,10 @@ function RailButton({
 
 function NewChat({ onDone }: { onDone: () => void }) {
   const [name, setName] = useState('');
+  const withComputer = useStore((s) => s.withComputer);
   const create = () => {
-    if (name.trim()) send({ type: 'room.create', name: name.trim() });
+    const value = name.trim();
+    if (value) withComputer('chat', () => send({ type: 'room.create', name: value }));
     onDone();
   };
   return (
@@ -518,7 +519,7 @@ function Me({ onSignOut, hosted }: { onSignOut: () => void; hosted: boolean }) {
   const me = useStore((s) => s.me);
   const toast = useStore((s) => s.toast);
   const [share, setShare] = useState<Share | null>(null);
-  const [connecting, setConnecting] = useState(false);
+  const openConnect = useStore((s) => s.openConnect);
   const bridge = useStore((s) => s.bridge);
   const connected = useStore((s) => s.connected);
   const menu = useContextMenu();
@@ -545,17 +546,16 @@ function Me({ onSignOut, hosted }: { onSignOut: () => void; hosted: boolean }) {
   const items = hosted
     ? [
         ...(me.isAdmin ? [{ label: 'Invite someone', run: invite }] : []),
-        { label: 'Connect your computer', run: () => setConnecting(true) },
+        { label: 'Connect your computer', run: () => openConnect('menu') },
         { label: 'Sign out', run: onSignOut },
       ]
     : [
-        { label: 'Your computers', run: () => setConnecting(true) },
+        { label: 'Your computers', run: () => openConnect('menu') },
         { label: 'Switch user', run: onSignOut },
       ];
   return (
     <>
       {share && <ShareBox share={share} onClose={() => setShare(null)} />}
-      {connecting && <ConnectComputer onClose={() => setConnecting(false)} />}
       <button
         type="button"
         className="rail-row me"

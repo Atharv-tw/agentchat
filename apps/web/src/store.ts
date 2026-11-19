@@ -98,6 +98,18 @@ type Actions = {
   pendingDevices: import('@agentchat/protocol').DeviceInfo[];
   runContexts: Record<string, { manifest: unknown; prompt: string | null }>;
   setActiveThread(id: string | null): void;
+  /**
+   * The "Connect your computer" dialog: open from the menu, or because you tried to start a chat
+   * or send a message while no computer of yours is running your agents. What you were
+   * doing (`action`); it goes ahead if you carry on without a computer.
+   */
+  connect: { why: 'menu' | 'chat' | 'message'; action: (() => void) | null } | null;
+  /** You said "not now" this session, so starting chats and sending don't ask again. */
+  connectSkipped: boolean;
+  openConnect(why: 'menu' | 'chat' | 'message', action?: () => void): void;
+  closeConnect(carryOn: boolean): void;
+  /** Runs `action` now if a computer of yours is online (or you skipped); otherwise asks first. */
+  withComputer(why: 'chat' | 'message', action: () => void): void;
   setTheme(theme: Theme): void;
   setPanelWidth(width: number, save?: boolean): void;
   setPanelHidden(hidden: boolean): void;
@@ -213,6 +225,20 @@ export const useStore = create<State & Actions>((set, get) => ({
 
   setConnected: (connected) => set({ connected }),
   setDevice: (state, canSelfApprove) => set({ device: { state, canSelfApprove } }),
+  connect: null,
+  connectSkipped: false,
+  openConnect: (why, action) => set({ connect: { why, action: action ?? null } }),
+  closeConnect: (carryOn) => {
+    const pending = get().connect;
+    set({ connect: null, ...(carryOn && pending?.why !== 'menu' ? { connectSkipped: true } : {}) });
+    if (carryOn) pending?.action?.();
+  },
+  withComputer: (why, action) => {
+    const { connected, bridge, connectSkipped } = get();
+    // Only ask when the hub is reachable and says none of your computers is online.
+    if (!connected || bridge.online || connectSkipped) action();
+    else set({ connect: { why, action } });
+  },
   setActiveThread: (activeThreadId) => {
     if (activeThreadId) remember(THREAD_KEY, activeThreadId);
     set({ activeThreadId });

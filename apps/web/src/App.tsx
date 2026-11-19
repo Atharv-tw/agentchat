@@ -2,15 +2,15 @@ import { useEffect, useState } from 'react';
 import { AgentCard } from './components/AgentCard';
 import { ChatPanel } from './components/ChatPanel';
 import { CreateAgent } from './components/CreateAgent';
+import { ConnectComputer, DeviceGate, PendingDevices } from './components/Devices';
 import { DocViewer, ReportDraft } from './components/DocViewer';
 import { ContextMenu } from './components/Menu';
 import { NewSubchat } from './components/NewSubchat';
 import { Rail } from './components/Rail';
 import { RunInspector } from './components/RunInspector';
 import { Toasts } from './components/Toasts';
-import { connect, disconnect } from './socket';
-import { DeviceGate, PendingDevices } from './components/Devices';
 import { Landing } from './landing/Landing';
+import { connect, disconnect } from './socket';
 import { personColor, useStore } from './store';
 import { World } from './world/World';
 
@@ -242,6 +242,20 @@ function Join() {
   );
 }
 
+/** "Connect your computer", wherever it was opened from (the menu, a new chat, a message). */
+function ConnectDialog() {
+  const connect = useStore((s) => s.connect);
+  const close = useStore((s) => s.closeConnect);
+  if (!connect) return null;
+  return (
+    <ConnectComputer
+      why={connect.why}
+      onClose={() => close(false)}
+      onCarryOn={connect.why === 'menu' ? undefined : () => close(true)}
+    />
+  );
+}
+
 function Shell({ onSignOut, hosted }: { onSignOut: () => void; hosted: boolean }) {
   const gate = useStore((s) => s.device.state);
   if (gate === 'pending' || gate === 'busy') return <DeviceGate />;
@@ -267,6 +281,7 @@ function Stage({ onSignOut, hosted }: { onSignOut: () => void; hosted: boolean }
     >
       {me && <World />}
       <PendingDevices />
+      <ConnectDialog />
       <Rail onSignOut={onSignOut} hosted={hosted} />
       <ChatPanel />
       <AgentCard />

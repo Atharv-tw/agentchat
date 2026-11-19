@@ -416,6 +416,8 @@ export async function handleClient(
       const r = await engine.link.request<{ code: string; expiresAt: number }>({
         type: 'pair.create',
       });
+      // A computer that links with this code is approved by this device as soon as it asks.
+      engine.pairUntil = r.expiresAt;
       engine.emit({ type: 'pair.code', code: r.code, expiresAt: r.expiresAt });
       return;
     }

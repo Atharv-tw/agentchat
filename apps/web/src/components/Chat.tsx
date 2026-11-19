@@ -685,12 +685,16 @@ function Composer({ thread }: { thread: Thread }) {
     });
   };
 
+  const withComputer = useStore((s) => s.withComputer);
   const submit = () => {
     const body = text.trim();
     if (!body) return;
-    send({ type: 'message.send', threadId: thread.id, body, clientId: crypto.randomUUID() });
-    setText('');
-    setCursor(0);
+    // The draft stays in the box while the connect dialog is up; it clears once it's sent.
+    withComputer('message', () => {
+      send({ type: 'message.send', threadId: thread.id, body, clientId: crypto.randomUUID() });
+      setText('');
+      setCursor(0);
+    });
   };
 
   const onKey = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {

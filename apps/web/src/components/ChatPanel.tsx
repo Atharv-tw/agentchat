@@ -114,10 +114,13 @@ function Welcome() {
   const me = useStore((s) => s.me)!;
   const [name, setName] = useState('');
   const [sent, setSent] = useState(false);
+  const withComputer = useStore((s) => s.withComputer);
   const create = (value: string) => {
     if (!value.trim() || sent) return;
-    setSent(true);
-    send({ type: 'room.create', name: value.trim() });
+    withComputer('chat', () => {
+      setSent(true);
+      send({ type: 'room.create', name: value.trim() });
+    });
   };
   return (
     <div className="welcome">
