@@ -389,6 +389,8 @@ function SystemRow({ message: m }: { message: Message }) {
       </div>
     );
   }
+  if (card?.kind === 'proposals')
+    return <ScribeLine entryIds={card.entryIds} threadId={m.threadId} />;
   if (card && card.kind !== 'ledger') {
     return (
       <div className="sys withcard">
@@ -400,6 +402,47 @@ function SystemRow({ message: m }: { message: Message }) {
   return (
     <div className="sys" style={{ whiteSpace: 'pre-wrap' }}>
       {m.body}
+    </div>
+  );
+}
+
+const KIND_WORDS: Record<string, [string, string]> = {
+  decision: ['decision', 'decisions'],
+  fact: ['fact', 'facts'],
+  task: ['task', 'tasks'],
+  question: ['open question', 'open questions'],
+  risk: ['risk', 'risks'],
+  promise: ['promise', 'promises'],
+  conflict: ['conflict', 'conflicts'],
+};
+
+/**
+ * What the scribe wrote down, as one quiet line ("Noted 2 decisions, 4 tasks…"). Nothing needs
+ * checking: the notes are already in memory. Open it to see them or take one back.
+ */
+function ScribeLine({ entryIds, threadId }: { entryIds: string[]; threadId: string }) {
+  const ledger = useStore((s) => s.ledger);
+  const setDrawer = useStore((s) => s.setDrawer);
+  const [open, setOpen] = useState(false);
+  const kept = entryIds.map((id) => ledger[id]).filter((e) => e && e.status !== 'rejected');
+  if (kept.length === 0) return null;
+  const counts = new Map<string, number>();
+  for (const e of kept) counts.set(e!.type, (counts.get(e!.type) ?? 0) + 1);
+  const parts = [...counts].map(([type, n]) => {
+    const [one, many] = KIND_WORDS[type] ?? [type, `${type}s`];
+    return `${n} ${n === 1 ? one : many}`;
+  });
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0];
+  return (
+    <div className="sys scribe-line">
+      <span>Scribe noted {list}.</span>{' '}
+      <button type="button" className="linkish" onClick={() => setOpen(!open)}>
+        {open ? 'Hide' : 'Show'}
+      </button>
+      <button type="button" className="linkish" onClick={() => setDrawer('memory')}>
+        Memory
+      </button>
+      {open && <CardView card={{ kind: 'proposals', entryIds }} threadId={threadId} />}
     </div>
   );
 }
